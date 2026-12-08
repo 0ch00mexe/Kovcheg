@@ -13,14 +13,18 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import hmac
+import html
 import json
 import os
 import platform
+import plistlib
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import threading
+import webbrowser
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -501,10 +505,280 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _normalize_app_name(name: str) -> str:
+    cleaned = name.lower().strip()
+    cleaned = re.sub(r"\((?:x64|x86|64-bit|32-bit|arm64|user|machine)\)", "", cleaned)
+    cleaned = re.sub(r"\b\d+(?:\.\d+)+\b", "", cleaned)
+    cleaned = re.sub(r"[^a-zа-яё0-9]+", " ", cleaned)
+    return cleaned.strip()
+
+
+def collect_human_apps() -> list[dict]:
+    sys_name = platform.system().lower()
+    apps_by_key: dict[str, dict] = {}
+
+    def add_app(name: str, version: str = "", publisher: str = "", source: str = "") -> None:
+        clean_name = (name or "").strip()
+        if not clean_name:
+            return
+        key = _normalize_app_name(clean_name) or clean_name.lower()
+        existing = apps_by_key.get(key)
+        if not existing or (version and not existing.get("version")):
+            apps_by_key[key] = {
+                "name": clean_name,
+                "version": (version or "").strip(),
+                "publisher": (publisher or "").strip(),
+                "source": source,
+            }
+
+    if sys_name == "windows":
+        try:
+            import winreg  # type: ignore
+
+            roots = [
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+                (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            ]
+            skip_re = re.compile(r"^(KB\d+|Update for |Security Update|Hotfix for )", re.IGNORECASE)
+            for hive, subkey in roots:
+                try:
+                    with winreg.OpenKey(hive, subkey) as key:
+                        for i in range(winreg.QueryInfoKey(key)[0]):
+                            try:
+                                sname = winreg.EnumKey(key, i)
+                                with winreg.OpenKey(key, sname) as item:
+                                    def _val(field: str) -> str:
+                                        try:
+                                            v, _ = winreg.QueryValueEx(item, field)
+                                            return str(v) if v is not None else ""
+                                        except OSError:
+                                            return ""
+
+                                    if _val("SystemComponent") == "1" or _val("ParentKeyName"):
+                                        continue
+                                    dname = _val("DisplayName")
+                                    if not dname or skip_re.match(dname):
+                                        continue
+                                    add_app(dname, _val("DisplayVersion"), _val("Publisher"), "Windows Registry")
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+
+    elif sys_name == "darwin":
+        app_roots = [Path("/Applications"), Path.home() / "Applications"]
+        for root in app_roots:
+            if not root.exists():
+                continue
+            candidates = list(root.glob("*.app")) + list(root.glob("Utilities/*.app"))
+            for app_dir in candidates:
+                app_name = app_dir.stem
+                app_ver = ""
+                plist_path = app_dir / "Contents" / "Info.plist"
+                if plist_path.exists():
+                    try:
+                        with plist_path.open("rb") as pf:
+                            info = plistlib.load(pf)
+                        app_name = str(info.get("CFBundleDisplayName") or info.get("CFBundleName") or app_dir.stem)
+                        app_ver = str(info.get("CFBundleShortVersionString") or "")
+                    except Exception:
+                        pass
+                add_app(app_name, app_ver, "", "Applications")
+        if shutil.which("brew"):
+            for flag in ("--cask", "--formula"):
+                res = subprocess.run(["brew", "list", flag], capture_output=True, text=True, check=False)
+                for line in res.stdout.splitlines():
+                    if line.strip():
+                        add_app(line.strip(), "", "", f"Homebrew ({flag.lstrip('-')})")
+
+    else:
+        desktop_dirs = [
+            Path("/usr/share/applications"),
+            Path("/usr/local/share/applications"),
+            Path("/var/lib/flatpak/exports/share/applications"),
+            Path.home() / ".local/share/applications",
+        ]
+        for ddir in desktop_dirs:
+            if not ddir.exists():
+                continue
+            for df in ddir.glob("*.desktop"):
+                try:
+                    raw = df.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                in_entry = False
+                name_val = ""
+                comment_val = ""
+                no_display = False
+                for line in raw.splitlines():
+                    s = line.strip()
+                    if s.startswith("["):
+                        in_entry = (s == "[Desktop Entry]")
+                        continue
+                    if not in_entry or "=" not in s:
+                        continue
+                    k, v = s.split("=", 1)
+                    if k == "NoDisplay" and v.lower() == "true":
+                        no_display = True
+                    elif k == "Hidden" and v.lower() == "true":
+                        no_display = True
+                    elif k == "Name" and not name_val:
+                        name_val = v.strip()
+                    elif k == "Comment" and not comment_val:
+                        comment_val = v.strip()
+                if name_val and not no_display:
+                    add_app(name_val, "", comment_val, "Desktop App")
+
+        if shutil.which("flatpak"):
+            res = subprocess.run(["flatpak", "list", "--app", "--columns=name,version"], capture_output=True, text=True, check=False)
+            for line in res.stdout.splitlines():
+                parts = [p.strip() for p in line.split("\t") if p.strip()]
+                if parts:
+                    add_app(parts[0], parts[1] if len(parts) > 1 else "", "", "Flatpak")
+
+        if shutil.which("snap"):
+            res = subprocess.run(["snap", "list"], capture_output=True, text=True, check=False)
+            for idx, line in enumerate(res.stdout.splitlines()):
+                if idx == 0 or not line.strip():
+                    continue
+                cols = line.split()
+                if cols:
+                    add_app(cols[0], cols[1] if len(cols) > 1 else "", "", "Snap")
+
+    return sorted(apps_by_key.values(), key=lambda x: x["name"].lower())
+
+
+def export_human_apps_report(bundle_dir: Path) -> list[str]:
+    pkg_dir = bundle_dir / "06_System_Packages"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    apps = collect_human_apps()
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    host = socket.gethostname()
+    os_label = f"{platform.system()} {platform.release()}"
+
+    payload = {
+        "schema_version": "1.0",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "hostname": host,
+        "source_os": os_label,
+        "total_apps": len(apps),
+        "apps": apps,
+    }
+    json_path = pkg_dir / "installed_apps.json"
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    lines = [
+        f"СПИСОК УСТАНОВЛЕННЫХ ПРОГРАММ — {host} ({os_label})",
+        f"Дата сбора: {created_at} | Всего программ: {len(apps)}",
+        "=" * 72,
+        "",
+    ]
+    for idx, app in enumerate(apps, start=1):
+        ver = f" v{app['version']}" if app.get("version") else ""
+        pub = f" — {app['publisher']}" if app.get("publisher") else ""
+        lines.append(f"{idx:>3}. {app['name']}{ver}{pub}")
+    txt_path = pkg_dir / "МОИ_ПРОГРАММЫ.txt"
+    txt_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    rows_html = []
+    for idx, app in enumerate(apps, start=1):
+        nm = html.escape(app["name"])
+        vr = html.escape(app.get("version") or "—")
+        pb = html.escape(app.get("publisher") or app.get("source") or "—")
+        rows_html.append(
+            f'<label class="row" data-name="{nm.lower()}"><input type="checkbox" data-idx="{idx}">'
+            f'<span class="name">{nm}</span><span class="meta">{vr}</span><span class="pub">{pb}</span></label>'
+        )
+    html_doc = f"""<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Мои программы — {html.escape(host)}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; max-width: 900px; margin: 32px auto; padding: 0 16px; }}
+  .head {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 16px; }}
+  h1 {{ margin: 0 0 6px; font-size: 20px; }}
+  .sub {{ color: #475569; font-size: 13px; margin: 0 0 14px; }}
+  .bar {{ display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }}
+  input[type=search] {{ flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }}
+  .stat {{ font-size: 13px; font-weight: 600; color: #2563eb; }}
+  .list {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }}
+  .row {{ display: grid; grid-template-columns: 24px 1fr 120px 200px; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #f1f5f9; cursor: pointer; font-size: 13px; }}
+  .row:hover {{ background: #f8fafc; }}
+  .row.done .name {{ text-decoration: line-through; color: #94a3b8; }}
+  .meta {{ font-family: monospace; color: #475569; font-size: 12px; text-align: right; }}
+  .pub {{ color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>Чек-лист программ для переустановки ({html.escape(host)})</h1>
+  <p class="sub">Собрано: {html.escape(created_at)} · ОС: {html.escape(os_label)} · 100% оффлайн-чек-лист (прогресс сохраняется в браузере)</p>
+  <div class="bar">
+    <input id="q" type="search" placeholder="Поиск программы...">
+    <span class="stat" id="stat">Отмечено: 0 из {len(apps)}</span>
+  </div>
+</div>
+<div class="list" id="list">{''.join(rows_html)}</div>
+<script>
+const key = 'kovcheg_apps_{html.escape(host)}_{len(apps)}';
+const saved = JSON.parse(localStorage.getItem(key) || '{{}}');
+const boxes = [...document.querySelectorAll('input[type=checkbox]')];
+function update() {{
+  let done = 0;
+  boxes.forEach(b => {{
+    const row = b.closest('.row');
+    row.classList.toggle('done', b.checked);
+    if (b.checked) done++;
+  }});
+  document.getElementById('stat').textContent = 'Отмечено: ' + done + ' из ' + boxes.length;
+}}
+boxes.forEach(b => {{
+  b.checked = !!saved[b.dataset.idx];
+  b.addEventListener('change', () => {{ saved[b.dataset.idx] = b.checked; localStorage.setItem(key, JSON.stringify(saved)); update(); }});
+}});
+document.getElementById('q').addEventListener('input', e => {{
+  const v = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('.row').forEach(r => {{ r.style.display = !v || r.dataset.name.includes(v) ? 'grid' : 'none'; }});
+}});
+update();
+</script>
+</body>
+</html>"""
+    html_path = pkg_dir / "МОИ_ПРОГРАММЫ.html"
+    html_path.write_text(html_doc, encoding="utf-8")
+
+    return [
+        "06_System_Packages/МОИ_ПРОГРАММЫ.txt",
+        "06_System_Packages/МОИ_ПРОГРАММЫ.html",
+        "06_System_Packages/installed_apps.json",
+    ]
+
+
+def compare_installed_apps(old_apps: list[dict]) -> tuple[list[dict], list[dict]]:
+    current_apps = collect_human_apps()
+    current_keys = {_normalize_app_name(a["name"]) for a in current_apps if _normalize_app_name(a["name"])}
+    current_raw = {a["name"].lower().strip() for a in current_apps}
+
+    missing: list[dict] = []
+    installed: list[dict] = []
+    for app in old_apps:
+        raw = (app.get("name") or "").lower().strip()
+        norm = _normalize_app_name(app.get("name") or "")
+        if raw in current_raw or (norm and norm in current_keys):
+            installed.append(app)
+        else:
+            missing.append(app)
+    return missing, installed
+
+
 def export_it_snapshots(bundle_dir: Path) -> list[str]:
     pkg_dir = bundle_dir / "06_System_Packages"
     pkg_dir.mkdir(parents=True, exist_ok=True)
-    snaps: list[str] = []
+    snaps: list[str] = export_human_apps_report(bundle_dir)
 
     commands: list[tuple[str, list[str], Path]] = [
         ("brew", ["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], pkg_dir / "Brewfile"),
@@ -563,6 +837,8 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         self.restore_dry_var = tk.BooleanVar(value=True)
         self.restore_pwd_var = tk.StringVar(value="")
 
+        self.diff_source_var = tk.StringVar(value="")
+
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -571,8 +847,10 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
 
         collect_tab = ttk.Frame(notebook, padding=12)
         restore_tab = ttk.Frame(notebook, padding=12)
+        diff_tab = ttk.Frame(notebook, padding=12)
         notebook.add(collect_tab, text="1. Собрать с этого ПК")
         notebook.add(restore_tab, text="2. Восстановить на новом ПК")
+        notebook.add(diff_tab, text="3. Сверить программы")
 
         top_cfg = ttk.LabelFrame(collect_tab, text="Настройки сборки (полностью оффлайн)", padding=10)
         top_cfg.pack(fill="x", pady=(0, 10))
@@ -648,6 +926,24 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         ttk.Button(restore_tab, text="Запустить восстановление", command=self._start_restore).pack(anchor="w", pady=(0, 8))
         self.restore_log = scrolledtext.ScrolledText(restore_tab, height=20, state="disabled", font=("Courier", 9))
         self.restore_log.pack(fill="both", expand=True)
+
+        # --- TAB 3: COMPARE PROGRAMS ---
+        diff_cfg = ttk.LabelFrame(diff_tab, text="Сверка: какие программы были на старом ПК и чего не хватает сейчас", padding=10)
+        diff_cfg.pack(fill="x", pady=(0, 10))
+
+        d1 = ttk.Frame(diff_cfg)
+        d1.pack(fill="x", pady=3)
+        ttk.Entry(d1, textvariable=self.diff_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(d1, text="Выбрать папку переноса...", command=self._choose_diff_dir).pack(side="left", padx=(0, 4))
+        ttk.Button(d1, text="Файл installed_apps.json...", command=self._choose_diff_json).pack(side="left")
+
+        d2 = ttk.Frame(diff_tab)
+        d2.pack(fill="x", pady=(0, 8))
+        ttk.Button(d2, text="Сверить со старым ПК", command=self._run_diff_apps).pack(side="left", padx=(0, 8))
+        ttk.Button(d2, text="Открыть чек-лист (МОИ_ПРОГРАММЫ.html)", command=self._open_html_checklist).pack(side="left")
+
+        self.diff_log = scrolledtext.ScrolledText(diff_tab, height=22, state="disabled", font=("Courier", 9))
+        self.diff_log.pack(fill="both", expand=True)
 
     def _log(self, box: scrolledtext.ScrolledText, msg: str) -> None:
         def append() -> None:
@@ -882,6 +1178,69 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             self._log(self.restore_log, "Завершено.")
         except Exception as exc:
             self._log(self.restore_log, f"[Ошибка] {exc}")
+
+    def _choose_diff_dir(self) -> None:
+        picked = filedialog.askdirectory(title="Выберите папку переноса (с 06_System_Packages)")
+        if picked:
+            self.diff_source_var.set(picked)
+
+    def _choose_diff_json(self) -> None:
+        picked = filedialog.askopenfilename(filetypes=[("Installed Apps JSON", "*.json"), ("All", "*.*")])
+        if picked:
+            self.diff_source_var.set(picked)
+
+    def _resolve_apps_json(self, raw_src: str) -> Path | None:
+        p = Path(raw_src.strip())
+        if not raw_src.strip() or not p.exists():
+            return None
+        if p.is_file():
+            return p
+        c1 = p / "06_System_Packages" / "installed_apps.json"
+        if c1.exists():
+            return c1
+        c2 = p / "installed_apps.json"
+        return c2 if c2.exists() else None
+
+    def _open_html_checklist(self) -> None:
+        raw = self.diff_source_var.get().strip()
+        if not raw:
+            messagebox.showwarning("Источник", "Сначала выберите папку переноса.")
+            return
+        p = Path(raw)
+        base = p.parent if p.is_file() else p
+        for cand in (base / "06_System_Packages" / "МОИ_ПРОГРАММЫ.html", base / "МОИ_ПРОГРАММЫ.html"):
+            if cand.exists():
+                webbrowser.open(cand.resolve().as_uri())
+                return
+        messagebox.showinfo("Чек-лист", "Файл МОИ_ПРОГРАММЫ.html не найден в выбранной папке.")
+
+    def _run_diff_apps(self) -> None:
+        json_path = self._resolve_apps_json(self.diff_source_var.get())
+        if not json_path:
+            messagebox.showwarning("Список программ", "Не найден installed_apps.json. Укажите папку переноса или сам файл.")
+            return
+        try:
+            data = json.loads(json_path.read_text(encoding="utf-8"))
+            old_apps = data.get("apps", [])
+            missing, installed = compare_installed_apps(old_apps)
+            self.diff_log.configure(state="normal")
+            self.diff_log.delete("1.0", "end")
+            self.diff_log.insert(
+                "end",
+                f"Старый ПК: {data.get('hostname')} ({data.get('source_os')})\n"
+                f"Всего было: {len(old_apps)} | Уже установлено: {len(installed)} | Осталось поставить: {len(missing)}\n"
+                + "=" * 70 + "\n\n"
+                f"[-] ЕЩЁ НЕ УСТАНОВЛЕНО НА ЭТОМ ПК ({len(missing)}):\n"
+            )
+            for idx, app in enumerate(missing, start=1):
+                ver = f" ({app['version']})" if app.get("version") else ""
+                self.diff_log.insert("end", f"  {idx:>3}. {app['name']}{ver}\n")
+            self.diff_log.insert("end", f"\n[+] УЖЕ УСТАНОВЛЕНО ({len(installed)}):\n")
+            for idx, app in enumerate(installed, start=1):
+                self.diff_log.insert("end", f"  {idx:>3}. {app['name']}\n")
+            self.diff_log.configure(state="disabled")
+        except Exception as exc:
+            messagebox.showerror("Ошибка сверки", str(exc))
 
 
 if __name__ == "__main__":

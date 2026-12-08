@@ -611,16 +611,17 @@ export const MIGRATION_ITEMS: MigrationItem[] = [
   // 6. Системные списки
   {
     id: 'packages_snapshot',
-    name: 'Список установленных программ',
+    name: 'Список установленных программ и чек-лист',
     category: 'system',
-    description: 'Автоматический дамп всех программ (winget / Homebrew / apt / pacman / flatpak) для пакетной установки на новом ПК.',
+    description:
+      'Читаемый список всех программ (МОИ_ПРОГРАММЫ.txt + оффлайн чек-лист МОИ_ПРОГРАММЫ.html + сверка на новом ПК) и дампы winget / Homebrew / apt / pacman / flatpak.',
     targetSubdir: '06_System_Packages',
     paths: {
-      windows: 'winget export -> installed_packages.json',
-      macos: 'brew bundle dump -> Brewfile',
-      linux: 'dpkg / pacman / flatpak -> packages_list.txt',
+      windows: 'Реестр Windows + winget -> МОИ_ПРОГРАММЫ.txt / .html',
+      macos: '/Applications + brew -> МОИ_ПРОГРАММЫ.txt / .html',
+      linux: '.desktop + apt/flatpak -> МОИ_ПРОГРАММЫ.txt / .html',
     },
-    preserves: ['Точные ID пакетов', 'Команда переустановки в 1 шаг'],
+    preserves: ['Читаемый список МОИ_ПРОГРАММЫ.txt', 'Оффлайн чек-лист МОИ_ПРОГРАММЫ.html', 'Сверка до/после переустановки', 'Команды winget / Brewfile'],
     extraCommand: {
       windows: 'winget export -o installed_packages.json --accept-source-agreements',
       macos: 'brew bundle dump --file=Brewfile --force',

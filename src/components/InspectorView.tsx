@@ -14,8 +14,17 @@ function formatBytes(bytes?: number): string {
   return `${val.toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`;
 }
 
+interface InstalledAppEntry {
+  name: string;
+  version?: string;
+  publisher?: string;
+  source?: string;
+}
+
 export const InspectorView: React.FC = () => {
   const [manifest, setManifest] = useState<ParsedManifestFile | null>(null);
+  const [installedApps, setInstalledApps] = useState<InstalledAppEntry[]>([]);
+  const [appQuery, setAppQuery] = useState('');
   const [localScanInfo, setLocalScanInfo] = useState<{
     folderName: string;
     diskFilesCount: number;
@@ -29,11 +38,17 @@ export const InspectorView: React.FC = () => {
   const handleManifestUpload = async (file: File) => {
     setError(null);
     setLocalScanInfo(null);
+    setInstalledApps([]);
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as ParsedManifestFile;
+      const parsed = JSON.parse(text) as ParsedManifestFile & { apps?: InstalledAppEntry[] };
+      if (Array.isArray(parsed.apps)) {
+        setInstalledApps(parsed.apps);
+        setManifest(null);
+        return;
+      }
       if (!parsed.entries || !Array.isArray(parsed.entries)) {
-        setError('Выбранный JSON-файл не содержит список entries из манифеста Ковчега.');
+        setError('Выбранный JSON-файл не содержит список entries или apps из Ковчега.');
         return;
       }
       setManifest(parsed);
@@ -44,6 +59,7 @@ export const InspectorView: React.FC = () => {
 
   const handleFolderPick = async (files: FileList) => {
     setError(null);
+    setInstalledApps([]);
     const list = Array.from(files);
     if (list.length === 0) return;
 
@@ -56,6 +72,21 @@ export const InspectorView: React.FC = () => {
       diskFilesCount: list.length,
       diskTotalBytes: totalBytes,
     });
+
+    const appsFile = list.find((f) => {
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+      return f.name === 'installed_apps.json' && (rel.endsWith('/06_System_Packages/installed_apps.json') || rel.split('/').length <= 2);
+    });
+    if (appsFile) {
+      try {
+        const parsedApps = JSON.parse(await appsFile.text()) as { apps?: InstalledAppEntry[] };
+        if (Array.isArray(parsedApps.apps)) {
+          setInstalledApps(parsedApps.apps);
+        }
+      } catch {
+        // Ignore malformed apps list
+      }
+    }
 
     const manifestFile = list.find(
       (f) =>
@@ -81,6 +112,13 @@ export const InspectorView: React.FC = () => {
   const loadSampleManifest = () => {
     setError(null);
     setLocalScanInfo(null);
+    setInstalledApps([
+      { name: 'Google Chrome', version: '131.0', publisher: 'Google LLC' },
+      { name: 'Telegram Desktop', version: '5.8.3', publisher: 'Telegram FZ-LLC' },
+      { name: 'Visual Studio Code', version: '1.95.3', publisher: 'Microsoft Corporation' },
+      { name: '7-Zip', version: '24.08', publisher: 'Igor Pavlov' },
+      { name: 'VLC media player', version: '3.0.21', publisher: 'VideoLAN' },
+    ]);
     setManifest({
       schema_version: '1.1',
       created_at: new Date().toISOString(),
@@ -144,6 +182,9 @@ export const InspectorView: React.FC = () => {
         },
       ],
       system_snapshots: [
+        '06_System_Packages/МОИ_ПРОГРАММЫ.txt',
+        '06_System_Packages/МОИ_ПРОГРАММЫ.html',
+        '06_System_Packages/installed_apps.json',
         '06_System_Packages/apt_packages.txt',
         '04_IDE_And_Tools/vscode_extensions.txt',
       ],
@@ -346,6 +387,36 @@ export const InspectorView: React.FC = () => {
               </ul>
             </div>
           )}
+        </div>
+      )}
+
+      {installedApps.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Программы со старого ПК ({installedApps.length})
+            </h2>
+            <input
+              type="search"
+              value={appQuery}
+              onChange={(e) => setAppQuery(e.target.value)}
+              placeholder="Фильтр по названию..."
+              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+            {installedApps
+              .filter((app) => !appQuery.trim() || app.name.toLowerCase().includes(appQuery.trim().toLowerCase()))
+              .map((app, index) => (
+                <div key={`${app.name}_${index}`} className="px-5 py-2.5 flex items-center justify-between gap-4 text-xs">
+                  <span className="font-medium text-slate-900">{app.name}</span>
+                  <div className="flex items-center gap-4 text-slate-500 shrink-0">
+                    {app.publisher && <span className="hidden sm:inline">{app.publisher}</span>}
+                    {app.version && <span className="font-mono tabular-nums">{app.version}</span>}
+                  </div>
+                </div>
+              ))}
+          </div>
         </div>
       )}
     </div>

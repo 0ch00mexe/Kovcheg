@@ -25,6 +25,7 @@ from pathlib import Path
 from kovcheg_gui import (
     CATALOG,
     HEAVY_EXCLUDES,
+    compare_installed_apps,
     decrypt_file_kovcheg,
     encrypt_file_kovcheg,
     expand_dst,
@@ -248,6 +249,35 @@ def cmd_restore(args: argparse.Namespace) -> None:
                 pass
 
 
+def cmd_diff(args: argparse.Namespace) -> None:
+    src = Path(args.source).expanduser().resolve()
+    json_path = src if src.is_file() else (src / "06_System_Packages" / "installed_apps.json")
+    if not json_path.exists():
+        alt = src / "installed_apps.json"
+        if alt.exists():
+            json_path = alt
+    if not json_path.exists():
+        print(f"installed_apps.json не найден в {src}")
+        sys.exit(1)
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    old_apps = data.get("apps", [])
+    missing, installed = compare_installed_apps(old_apps)
+
+    print(f"Старый ПК: {data.get('hostname')} ({data.get('source_os')})")
+    print(f"Всего было: {len(old_apps)} | Уже установлено: {len(installed)} | Осталось поставить: {len(missing)}")
+    print("=" * 68)
+    print(f"\n[-] Ещё не установлено ({len(missing)}):")
+    for idx, app in enumerate(missing, start=1):
+        ver = f" ({app['version']})" if app.get("version") else ""
+        print(f"  {idx:>3}. {app['name']}{ver}")
+
+    if not args.missing_only:
+        print(f"\n[+] Уже установлено ({len(installed)}):")
+        for idx, app in enumerate(installed, start=1):
+            print(f"  {idx:>3}. {app['name']}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ковчег CLI — Оффлайн сбор и перенос системы")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -266,11 +296,17 @@ def main() -> None:
     p_res.add_argument("source", help="Путь к папке с manifest.json или файлу .kovcheg")
     p_res.add_argument("--dry-run", action="store_true", help="Только предпросмотр без записи")
 
+    p_diff = sub.add_parser("diff", help="Сверить установленные программы со старым ПК")
+    p_diff.add_argument("source", help="Путь к папке переноса или файлу installed_apps.json")
+    p_diff.add_argument("--missing-only", action="store_true", help="Показать только недостающие программы")
+
     args = parser.parse_args()
     if args.cmd == "collect":
         cmd_collect(args)
-    else:
+    elif args.cmd == "restore":
         cmd_restore(args)
+    else:
+        cmd_diff(args)
 
 
 if __name__ == "__main__":

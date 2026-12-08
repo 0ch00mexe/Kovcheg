@@ -23,7 +23,7 @@ jobs:
           - os: windows-latest
             artifact_name: Kovcheg-Windows
             upload_path: dist/Kovcheg-Windows.exe
-          - os: macos-latest
+          - os: macos-15-intel
             artifact_name: Kovcheg-macOS
             upload_path: dist/Kovcheg-macOS.zip
           - os: ubuntu-latest

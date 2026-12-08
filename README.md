@@ -22,6 +22,7 @@
 2. На вкладке **«1. Собрать с этого ПК»** отметьте нужные пункты (или оставьте стандартный набор: Документы, Рабочий стол, Загрузки, Изображения, Chrome, Firefox, Telegram, шрифты), выберите флешку или внешний диск и нажмите **«Собрать всё в одну папку»**.
 3. По желанию поставьте галочку **«Зашифровать паролем (.kovcheg)»**, чтобы защитить флешку.
 4. На новом компьютере откройте **Ковчег**, перейдите на вкладку **«2. Восстановить на новом ПК»** и укажите перенесённую папку (или `.kovcheg`-архив).
+5. Перейдите на вкладку **«3. Сверить программы»** (или откройте `06_System_Packages/МОИ_ПРОГРАММЫ.html` в папке) — утилита покажет понятный список всего софта со старого ПК и сразу выделит, **чего ещё не хватает на новой системе**.
 
 ![Десктоп-окно Ковчег](docs/preview-desktop.png)
 
@@ -40,6 +41,7 @@
 - **Ключи, сеть и терминал:** `~/.ssh` и `~/.gnupg` (с автоматическим восстановлением прав `chmod 700/600` при переносе), `~/.aws`, `.wslconfig`, `.gitconfig`, `.zshrc`/`.bashrc`/Windows Terminal, `.kube`, `.docker/config.json`, профили OpenVPN/WireGuard, файл `hosts`, `.npmrc`.
 - **IDE и инструменты:** VS Code (вместе с экспортом списка расширений), Cursor, JetBrains, Neovim, Obsidian, Postman, Termius.
 - **Мессенджеры и софт:** Telegram Desktop (`tdata`), Discord, Thunderbird, OBS Studio, DBeaver, FileZilla, локальные сохранения Steam (`userdata`), пользовательские шрифты.
+- **Понятный список и сверка программ:** автоматически сохраняет человекочитаемый список `МОИ_ПРОГРАММЫ.txt` и интерактивный оффлайн чек-лист `МОИ_ПРОГРАММЫ.html` (из реестра Windows / macOS Applications / `.desktop` Linux), а на новом ПК сверяет, какие программы вы ещё не успели поставить.
 - **Снимки системных пакетов:** `winget`, `Homebrew (Brewfile)`, `dpkg/apt`, `pacman`, `flatpak`, `pip3 freeze`, `npm -g`, `crontab -l`.
 - **Метаданные и защита:** единый `manifest.json` с исходными и целевыми путями, контрольными суммами **SHA-256** и опциональным шифрованием в `.kovcheg` (PBKDF2-HMAC-SHA256 + HMAC).
 
@@ -57,6 +59,7 @@ python3 desktop/kovcheg_gui.py
 python3 desktop/kovcheg_cli.py collect --preset dev --out ~/Desktop --max-mb 500 --encrypt
 python3 desktop/kovcheg_cli.py collect --preset all --extra ~/Projects ~/.config/alacritty --zip
 python3 desktop/kovcheg_cli.py restore ~/Desktop/PC_Migration_2026-12-08 --dry-run
+python3 desktop/kovcheg_cli.py diff ~/Desktop/PC_Migration_2026-12-08 --missing-only
 ```
 
 ### Веб-конструктор кросс-ОС наборов
