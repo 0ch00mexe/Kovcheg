@@ -811,15 +811,26 @@ def export_it_snapshots(bundle_dir: Path) -> list[str]:
 
 
 class KovchegDesktopApp(tk.Tk if tk is not None else object):
-    def __init__(self) -> None:
+    def __init__(self, classic: bool = False) -> None:
+        if platform.system().lower() == "windows":
+            try:
+                import ctypes
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                pass
         super().__init__()
+        self.classic = classic
         self.sys_key = platform.system().lower()
         if self.sys_key not in ("windows", "darwin", "linux"):
             self.sys_key = "linux"
 
-        self.title(f"Ковчег — Оффлайн перенос системы ({platform.system()})")
-        self.geometry("900x700")
-        self.minsize(780, 580)
+        title_prefix = "Ковчег (Classic)" if self.classic else "Ковчег"
+        self.title(f"{title_prefix} — Оффлайн перенос системы ({platform.system()})")
+        self.geometry("920x700" if self.classic else "980x740")
+        self.minsize(800, 600)
+        if not self.classic:
+            self.configure(bg="#f1f5f9")
+            self._set_app_icon()
 
         self.active_catalog = [item for item in CATALOG if self.sys_key in item["paths"]]
         self.custom_entries: list[dict] = []
@@ -839,99 +850,199 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
 
         self.diff_source_var = tk.StringVar(value="")
 
+        if not self.classic:
+            self._setup_styles()
         self._build_ui()
 
-    def _build_ui(self) -> None:
-        notebook = ttk.Notebook(self)
-        notebook.pack(fill="both", expand=True, padx=12, pady=12)
+    def _set_app_icon(self) -> None:
+        try:
+            icon = tk.PhotoImage(width=32, height=32)
+            icon.put("#2563eb", to=(2, 2, 30, 30))
+            icon.put("#1d4ed8", to=(0, 0, 32, 2))
+            icon.put("#ffffff", to=(14, 8, 18, 12))
+            icon.put("#ffffff", to=(10, 12, 22, 16))
+            icon.put("#ffffff", to=(8, 16, 24, 24))
+            icon.put("#2563eb", to=(11, 18, 21, 24))
+            self.iconphoto(True, icon)
+            self._icon_ref = icon
+        except Exception:
+            pass
 
-        collect_tab = ttk.Frame(notebook, padding=12)
-        restore_tab = ttk.Frame(notebook, padding=12)
-        diff_tab = ttk.Frame(notebook, padding=12)
+    def _setup_styles(self) -> None:
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+        ui_font = ("Segoe UI", 9) if self.sys_key == "windows" else ("SF Pro Text", 12) if self.sys_key == "darwin" else ("DejaVu Sans", 9)
+        bold_font = (ui_font[0], ui_font[1], "bold")
+        style.configure(".", font=ui_font, background="#f1f5f9", foreground="#0f172a")
+        style.configure("TFrame", background="#f1f5f9")
+        style.configure("Card.TFrame", background="#ffffff")
+        style.configure("TLabelframe", background="#ffffff", bordercolor="#cbd5e1", relief="solid", borderwidth=1)
+        style.configure("TLabelframe.Label", background="#ffffff", foreground="#1e293b", font=bold_font)
+        style.configure("Card.TLabel", background="#ffffff", foreground="#1e293b")
+        style.configure("Muted.TLabel", background="#ffffff", foreground="#64748b")
+        style.configure("Card.TCheckbutton", background="#ffffff", foreground="#0f172a")
+        style.map("Card.TCheckbutton", background=[("active", "#f8fafc")])
+        style.configure("TNotebook", background="#f1f5f9", borderwidth=0)
+        style.configure("TNotebook.Tab", background="#e2e8f0", foreground="#475569", padding=(14, 7), font=bold_font)
+        style.map("TNotebook.Tab", background=[("selected", "#ffffff")], foreground=[("selected", "#0f172a")])
+        style.configure("TButton", background="#e2e8f0", foreground="#0f172a", padding=(10, 5), borderwidth=1, bordercolor="#cbd5e1")
+        style.map("TButton", background=[("active", "#cbd5e1")])
+        style.configure("Accent.TButton", background="#2563eb", foreground="#ffffff", font=bold_font, padding=(14, 7), borderwidth=0)
+        style.map("Accent.TButton", background=[("active", "#1d4ed8"), ("disabled", "#93c5fd")])
+        style.configure("Preset.TButton", background="#eff6ff", foreground="#1d4ed8", padding=(10, 4), bordercolor="#bfdbfe")
+        style.map("Preset.TButton", background=[("active", "#dbeafe")])
+        style.configure("TEntry", fieldbackground="#ffffff", bordercolor="#94a3b8", padding=4)
+        style.configure("Horizontal.TProgressbar", troughcolor="#e2e8f0", background="#16a34a", thickness=14, borderwidth=0)
+
+    def _build_ui(self) -> None:
+        card_frame_style = "TFrame" if self.classic else "Card.TFrame"
+        card_label_style = "TLabel" if self.classic else "Card.TLabel"
+        muted_label_style = "TLabel" if self.classic else "Muted.TLabel"
+        card_check_style = "TCheckbutton" if self.classic else "Card.TCheckbutton"
+        accent_btn_style = "TButton" if self.classic else "Accent.TButton"
+        preset_btn_style = "TButton" if self.classic else "Preset.TButton"
+        self._card_frame_style = card_frame_style
+        self._card_check_style = card_check_style
+        self._muted_label_style = muted_label_style
+
+        mono_font = ("Consolas", 9) if self.sys_key == "windows" else ("Menlo", 11) if self.sys_key == "darwin" else ("DejaVu Sans Mono", 9)
+
+        if not self.classic:
+            header = tk.Frame(self, bg="#ffffff", height=54, highlightbackground="#e2e8f0", highlightthickness=1)
+            header.pack(fill="x")
+            header.pack_propagate(False)
+            tk.Label(header, text="Ковчег", bg="#ffffff", fg="#0f172a", font=("Segoe UI", 13, "bold") if self.sys_key == "windows" else ("DejaVu Sans", 13, "bold")).pack(side="left", padx=(16, 8))
+            tk.Label(header, text="100% оффлайн перенос файлов, браузеров, ключей и программ", bg="#ffffff", fg="#64748b").pack(side="left")
+
+        notebook = ttk.Notebook(self)
+        notebook.pack(fill="both", expand=True, padx=10 if self.classic else 14, pady=10 if self.classic else 12)
+
+        collect_tab = ttk.Frame(notebook, padding=10)
+        restore_tab = ttk.Frame(notebook, padding=10)
+        diff_tab = ttk.Frame(notebook, padding=10)
         notebook.add(collect_tab, text="1. Собрать с этого ПК")
         notebook.add(restore_tab, text="2. Восстановить на новом ПК")
         notebook.add(diff_tab, text="3. Сверить программы")
 
-        top_cfg = ttk.LabelFrame(collect_tab, text="Настройки сборки (полностью оффлайн)", padding=10)
-        top_cfg.pack(fill="x", pady=(0, 10))
+        top_cfg = ttk.LabelFrame(collect_tab, text="Настройки сборки (полностью оффлайн)" if self.classic else "Настройки сборки (без интернета)", padding=10)
+        top_cfg.pack(fill="x", pady=(0, 8))
 
-        row1 = ttk.Frame(top_cfg)
-        row1.pack(fill="x", pady=2)
-        ttk.Label(row1, text="Куда сохранить:", width=18).pack(side="left")
+        row1 = ttk.Frame(top_cfg, style=card_frame_style)
+        row1.pack(fill="x", pady=3)
+        ttk.Label(row1, text="Куда сохранить:", width=17, style=card_label_style).pack(side="left")
         ttk.Entry(row1, textvariable=self.dest_dir_var).pack(side="left", fill="x", expand=True, padx=6)
         ttk.Button(row1, text="Выбрать...", command=self._choose_dest_dir).pack(side="left")
 
-        row2 = ttk.Frame(top_cfg)
+        row2 = ttk.Frame(top_cfg, style=card_frame_style)
         row2.pack(fill="x", pady=4)
-        ttk.Label(row2, text="Имя папки:", width=18).pack(side="left")
-        ttk.Entry(row2, textvariable=self.bundle_name_var, width=20).pack(side="left", padx=(6, 12))
-        ttk.Label(row2, text="Лимит файла (МБ, 0=без):").pack(side="left")
-        ttk.Entry(row2, textvariable=self.max_mb_var, width=7).pack(side="left", padx=(6, 12))
-        ttk.Label(row2, text="Маски исключений:").pack(side="left")
+        ttk.Label(row2, text="Имя папки:", width=17, style=card_label_style).pack(side="left")
+        ttk.Entry(row2, textvariable=self.bundle_name_var, width=20).pack(side="left", padx=(6, 14))
+        ttk.Label(row2, text="Лимит файла (МБ, 0=без):", style=card_label_style).pack(side="left")
+        ttk.Entry(row2, textvariable=self.max_mb_var, width=7).pack(side="left", padx=(6, 14))
+        ttk.Label(row2, text="Исключения:" if not self.classic else "Маски исключений:", style=card_label_style).pack(side="left")
         ttk.Entry(row2, textvariable=self.excludes_var, width=18).pack(side="left", padx=6)
 
-        row3 = ttk.Frame(top_cfg)
+        row3 = ttk.Frame(top_cfg, style=card_frame_style)
         row3.pack(fill="x", pady=4)
-        ttk.Checkbutton(row3, text="Упаковать в .zip", variable=self.make_zip_var).pack(side="left", padx=(0, 14))
-        ttk.Checkbutton(row3, text="Зашифровать паролем (.kovcheg)", variable=self.encrypt_var).pack(side="left", padx=(0, 8))
+        cb_zip = ttk.Checkbutton(row3, text="Упаковать в .zip", variable=self.make_zip_var, style=card_check_style)
+        cb_zip.state(["!alternate"])
+        cb_zip.pack(side="left", padx=(0, 14))
+        cb_enc = ttk.Checkbutton(row3, text="Зашифровать паролем (.kovcheg)", variable=self.encrypt_var, style=card_check_style)
+        cb_enc.state(["!alternate"])
+        cb_enc.pack(side="left", padx=(0, 8))
         ttk.Entry(row3, textvariable=self.password_var, show="*", width=22).pack(side="left")
         ttk.Button(row3, text="+ Добавить свою папку", command=self._add_custom_folder).pack(side="right")
 
         items_frame = ttk.LabelFrame(collect_tab, text="Что собрать в одну папку", padding=8)
-        items_frame.pack(fill="both", expand=True, pady=(0, 10))
+        items_frame.pack(fill="both", expand=True, pady=(0, 8))
 
-        canvas = tk.Canvas(items_frame, highlightthickness=0)
+        if not self.classic:
+            preset_bar = ttk.Frame(items_frame, style=card_frame_style)
+            preset_bar.pack(fill="x", pady=(0, 6))
+            ttk.Label(preset_bar, text="Быстрый выбор:", style=muted_label_style).pack(side="left", padx=(2, 8))
+            ttk.Button(preset_bar, text="Дом и работа", style=preset_btn_style, command=lambda: self._apply_preset("home")).pack(side="left", padx=(0, 6))
+            ttk.Button(preset_bar, text="Разработчик и DevOps", style=preset_btn_style, command=lambda: self._apply_preset("dev")).pack(side="left", padx=(0, 6))
+            ttk.Button(preset_bar, text="Выбрать все", command=lambda: self._apply_preset("all")).pack(side="left", padx=(0, 6))
+            ttk.Button(preset_bar, text="Снять все", command=lambda: self._apply_preset("none")).pack(side="left")
+
+        canvas = tk.Canvas(items_frame, highlightthickness=0, **({} if self.classic else {"bg": "#ffffff"}))
         scrollbar = ttk.Scrollbar(items_frame, orient="vertical", command=canvas.yview)
-        self.list_inner = ttk.Frame(canvas)
+        self.list_inner = ttk.Frame(canvas, style=card_frame_style)
         self.list_inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=self.list_inner, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
+        def _on_wheel(event: tk.Event) -> None:
+            if event.delta:
+                canvas.yview_scroll(int(-1 * (event.delta / 120)) if abs(event.delta) >= 120 else (-1 if event.delta > 0 else 1), "units")
+            elif getattr(event, "num", None) == 4:
+                canvas.yview_scroll(-2, "units")
+            elif getattr(event, "num", None) == 5:
+                canvas.yview_scroll(2, "units")
+
+        items_frame.bind("<Enter>", lambda _e: (canvas.bind_all("<MouseWheel>", _on_wheel), canvas.bind_all("<Button-4>", _on_wheel), canvas.bind_all("<Button-5>", _on_wheel)))
+        items_frame.bind("<Leave>", lambda _e: (canvas.unbind_all("<MouseWheel>"), canvas.unbind_all("<Button-4>"), canvas.unbind_all("<Button-5>")))
+
         for item in self.active_catalog:
-            var = tk.BooleanVar(value=item["default"])
+            var = tk.BooleanVar(value=bool(item["default"]))
             self.item_vars[item["id"]] = var
             src_path = item["paths"][self.sys_key]
-            row = ttk.Frame(self.list_inner)
-            row.pack(fill="x", pady=2)
-            ttk.Checkbutton(row, text=f"{item['name']}  ({src_path})", variable=var).pack(side="left", anchor="w")
+            row = ttk.Frame(self.list_inner, style=card_frame_style)
+            row.pack(fill="x", pady=2, padx=2)
+            cb = ttk.Checkbutton(row, text=f"{item['name']}", variable=var, style=card_check_style)
+            cb.state(["!alternate"])
+            cb.pack(side="left", anchor="w")
+            ttk.Label(row, text=f"  {src_path}", style=muted_label_style).pack(side="left", anchor="w")
 
         actions_row = ttk.Frame(collect_tab)
         actions_row.pack(fill="x", pady=(0, 8))
-        self.collect_btn = ttk.Button(actions_row, text="Собрать всё в одну папку", command=self._start_collect)
+        self.collect_btn = ttk.Button(actions_row, text="Собрать всё в одну папку", style=accent_btn_style, command=self._start_collect)
         self.collect_btn.pack(side="left")
-        self.progress = ttk.Progressbar(actions_row, mode="determinate")
-        self.progress.pack(side="left", fill="x", expand=True, padx=10)
+        pb_kwargs = {"mode": "determinate"} if self.classic else {"mode": "determinate", "style": "Horizontal.TProgressbar"}
+        self.progress = ttk.Progressbar(actions_row, **pb_kwargs)
+        self.progress.pack(side="left", fill="x", expand=True, padx=(12, 0))
 
-        self.log_box = scrolledtext.ScrolledText(collect_tab, height=8, state="disabled", font=("Courier", 9))
+        log_kwargs = {"height": 8, "state": "disabled", "font": mono_font}
+        if not self.classic:
+            log_kwargs.update({"bg": "#0f172a", "fg": "#e2e8f0", "insertbackground": "#e2e8f0", "relief": "flat", "padx": 8, "pady": 6})
+        self.log_box = scrolledtext.ScrolledText(collect_tab, **log_kwargs)
         self.log_box.pack(fill="x")
 
         # --- TAB 2: RESTORE ---
         res_cfg = ttk.LabelFrame(restore_tab, text="Папка переноса (с manifest.json) или шифроархив .kovcheg", padding=10)
         res_cfg.pack(fill="x", pady=(0, 10))
 
-        r1 = ttk.Frame(res_cfg)
+        r1 = ttk.Frame(res_cfg, style=card_frame_style)
         r1.pack(fill="x", pady=3)
         ttk.Entry(r1, textvariable=self.restore_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
         ttk.Button(r1, text="Выбрать папку...", command=self._choose_restore_dir).pack(side="left", padx=(0, 4))
         ttk.Button(r1, text="Файл .kovcheg...", command=self._choose_restore_file).pack(side="left")
 
-        r2 = ttk.Frame(res_cfg)
+        r2 = ttk.Frame(res_cfg, style=card_frame_style)
         r2.pack(fill="x", pady=4)
-        ttk.Checkbutton(r2, text="Только предпросмотр без записи (--dry-run)", variable=self.restore_dry_var).pack(side="left", padx=(0, 14))
-        ttk.Label(r2, text="Пароль (если .kovcheg):").pack(side="left")
+        cb_dry = ttk.Checkbutton(r2, text="Только предпросмотр без записи (--dry-run)", variable=self.restore_dry_var, style=card_check_style)
+        cb_dry.state(["!alternate"])
+        cb_dry.pack(side="left", padx=(0, 14))
+        ttk.Label(r2, text="Пароль (если .kovcheg):", style=card_label_style).pack(side="left")
         ttk.Entry(r2, textvariable=self.restore_pwd_var, show="*", width=20).pack(side="left", padx=6)
 
-        ttk.Button(restore_tab, text="Запустить восстановление", command=self._start_restore).pack(anchor="w", pady=(0, 8))
-        self.restore_log = scrolledtext.ScrolledText(restore_tab, height=20, state="disabled", font=("Courier", 9))
+        ttk.Button(restore_tab, text="Запустить восстановление", style=accent_btn_style, command=self._start_restore).pack(anchor="w", pady=(0, 8))
+        restore_kwargs = {"height": 20, "state": "disabled", "font": mono_font}
+        if not self.classic:
+            restore_kwargs.update({"bg": "#0f172a", "fg": "#e2e8f0", "relief": "flat", "padx": 8, "pady": 6})
+        self.restore_log = scrolledtext.ScrolledText(restore_tab, **restore_kwargs)
         self.restore_log.pack(fill="both", expand=True)
 
         # --- TAB 3: COMPARE PROGRAMS ---
         diff_cfg = ttk.LabelFrame(diff_tab, text="Сверка: какие программы были на старом ПК и чего не хватает сейчас", padding=10)
         diff_cfg.pack(fill="x", pady=(0, 10))
 
-        d1 = ttk.Frame(diff_cfg)
+        d1 = ttk.Frame(diff_cfg, style=card_frame_style)
         d1.pack(fill="x", pady=3)
         ttk.Entry(d1, textvariable=self.diff_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
         ttk.Button(d1, text="Выбрать папку переноса...", command=self._choose_diff_dir).pack(side="left", padx=(0, 4))
@@ -939,11 +1050,27 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
 
         d2 = ttk.Frame(diff_tab)
         d2.pack(fill="x", pady=(0, 8))
-        ttk.Button(d2, text="Сверить со старым ПК", command=self._run_diff_apps).pack(side="left", padx=(0, 8))
-        ttk.Button(d2, text="Открыть чек-лист (МОИ_ПРОГРАММЫ.html)", command=self._open_html_checklist).pack(side="left")
+        ttk.Button(d2, text="Сверить со старым ПК", style=accent_btn_style, command=self._run_diff_apps).pack(side="left", padx=(0, 10))
+        ttk.Button(d2, text="Открыть чек-лист (МОИ_ПРОГРАММЫ.html)", style=preset_btn_style, command=self._open_html_checklist).pack(side="left")
 
-        self.diff_log = scrolledtext.ScrolledText(diff_tab, height=22, state="disabled", font=("Courier", 9))
+        diff_kwargs = {"height": 22, "state": "disabled", "font": mono_font}
+        if not self.classic:
+            diff_kwargs.update({"bg": "#0f172a", "fg": "#e2e8f0", "relief": "flat", "padx": 8, "pady": 6})
+        self.diff_log = scrolledtext.ScrolledText(diff_tab, **diff_kwargs)
         self.diff_log.pack(fill="both", expand=True)
+
+    def _apply_preset(self, mode: str) -> None:
+        home_ids = {"documents", "desktop", "downloads", "pictures", "chrome", "firefox", "telegram", "discord", "fonts"}
+        dev_ids = {"documents", "desktop", "downloads", "chrome", "firefox", "ssh", "gnupg", "gitconfig", "shell_rc", "cloud_cli", "docker_config", "vpn_configs", "hosts_file", "npm_pip_rc", "aws_cli", "wsl_config", "vscode", "cursor", "jetbrains", "nvim", "postman", "telegram", "dbeaver", "fonts"}
+        for item_id, var in self.item_vars.items():
+            if mode == "all":
+                var.set(True)
+            elif mode == "none":
+                var.set(False)
+            elif mode == "home":
+                var.set(item_id in home_ids)
+            elif mode == "dev":
+                var.set(item_id in dev_ids or item_id.startswith("custom_"))
 
     def _log(self, box: scrolledtext.ScrolledText, msg: str) -> None:
         def append() -> None:
@@ -975,9 +1102,12 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         self.custom_entries.append(entry)
         var = tk.BooleanVar(value=True)
         self.item_vars[cid] = var
-        row = ttk.Frame(self.list_inner)
-        row.pack(fill="x", pady=2)
-        ttk.Checkbutton(row, text=f"{entry['name']}  ({picked})", variable=var).pack(side="left", anchor="w")
+        row = ttk.Frame(self.list_inner, style=self._card_frame_style)
+        row.pack(fill="x", pady=2, padx=2)
+        cb = ttk.Checkbutton(row, text=f"{entry['name']}", variable=var, style=self._card_check_style)
+        cb.state(["!alternate"])
+        cb.pack(side="left", anchor="w")
+        ttk.Label(row, text=f"  {picked}", style=self._muted_label_style).pack(side="left", anchor="w")
 
     def _choose_restore_dir(self) -> None:
         picked = filedialog.askdirectory()
@@ -1243,10 +1373,15 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             messagebox.showerror("Ошибка сверки", str(exc))
 
 
-if __name__ == "__main__":
+def main(classic: bool = False) -> None:
     if tk is None:
         print("Для графического окна требуется tkinter (на Debian/Ubuntu: sudo apt install python3-tk).", file=sys.stderr)
         print("Для работы без GUI используйте консоль: python3 desktop/kovcheg_cli.py --help", file=sys.stderr)
         sys.exit(1)
-    app = KovchegDesktopApp()
+    app = KovchegDesktopApp(classic=classic)
     app.mainloop()
+
+
+if __name__ == "__main__":
+    main(classic="--classic" in sys.argv[1:])
+

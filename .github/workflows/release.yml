@@ -22,13 +22,22 @@ jobs:
         include:
           - os: windows-latest
             artifact_name: Kovcheg-Windows
-            upload_path: dist/Kovcheg-Windows.exe
+            classic_name: Kovcheg-Classic-Windows
+            upload_paths: |
+              dist/Kovcheg-Windows.exe
+              dist/Kovcheg-Classic-Windows.exe
           - os: macos-15-intel
             artifact_name: Kovcheg-macOS
-            upload_path: dist/Kovcheg-macOS.zip
+            classic_name: Kovcheg-Classic-macOS
+            upload_paths: |
+              dist/Kovcheg-macOS.zip
+              dist/Kovcheg-Classic-macOS.zip
           - os: ubuntu-latest
             artifact_name: Kovcheg-Linux
-            upload_path: dist/Kovcheg-Linux
+            classic_name: Kovcheg-Classic-Linux
+            upload_paths: |
+              dist/Kovcheg-Linux
+              dist/Kovcheg-Classic-Linux
 
     runs-on: ${{ matrix.os }}
 
@@ -50,21 +59,23 @@ jobs:
       - name: Install PyInstaller
         run: python -m pip install --upgrade pip pyinstaller
 
-      - name: Build desktop executable
+      - name: Build desktop executables (Modern + Classic)
         run: |
           pyinstaller --onefile --windowed --name "${{ matrix.artifact_name }}" desktop/kovcheg_gui.py
+          pyinstaller --onefile --windowed --paths desktop --name "${{ matrix.classic_name }}" desktop/kovcheg_classic_gui.py
 
-      - name: Package macOS app bundle
+      - name: Package macOS app bundles
         if: runner.os == 'macOS'
         run: |
           cd dist
           zip -ry "Kovcheg-macOS.zip" "Kovcheg-macOS.app"
+          zip -ry "Kovcheg-Classic-macOS.zip" "Kovcheg-Classic-macOS.app"
 
-      - name: Upload artifact
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.upload_path }}
+          path: ${{ matrix.upload_paths }}
 
   release:
     needs: build
