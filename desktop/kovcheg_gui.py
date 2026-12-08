@@ -8,6 +8,8 @@
 Запуск: python3 desktop/kovcheg_gui.py
 """
 
+from __future__ import annotations
+
 import fnmatch
 import hashlib
 import hmac
@@ -17,12 +19,21 @@ import platform
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+
+try:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, scrolledtext, ttk
+except ImportError:
+    tk = None
+    filedialog = None
+    messagebox = None
+    scrolledtext = None
+    ttk = None
 
 MAGIC_HEADER = b"KOVCHEG1"
 HEAVY_EXCLUDES = [
@@ -347,6 +358,65 @@ CATALOG = [
         },
         "exclude": [],
     },
+    {
+        "id": "aws_cli",
+        "name": "AWS CLI (~/.aws)",
+        "bundle_path": "03_Keys_And_Shell/aws",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.aws", "darwin": "~/.aws", "linux": "~/.aws"},
+        "exclude": ["cli/cache"],
+    },
+    {
+        "id": "wsl_config",
+        "name": "WSL2 конфигурация (.wslconfig)",
+        "bundle_path": "03_Keys_And_Shell/wsl",
+        "default": False,
+        "paths": {"windows": "%USERPROFILE%\\.wslconfig"},
+        "exclude": [],
+    },
+    {
+        "id": "cloud_cli",
+        "name": "Kubernetes конфиги (~/.kube)",
+        "bundle_path": "03_Keys_And_Shell/cloud_cli",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.kube", "darwin": "~/.kube", "linux": "~/.kube"},
+        "exclude": ["cache", "http-cache"],
+    },
+    {
+        "id": "docker_config",
+        "name": "Docker CLI (~/.docker/config.json)",
+        "bundle_path": "03_Keys_And_Shell/docker",
+        "default": False,
+        "paths": {
+            "windows": "%USERPROFILE%\\.docker\\config.json",
+            "darwin": "~/.docker/config.json",
+            "linux": "~/.docker/config.json",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "npm_pip_rc",
+        "name": "Конфиги реестров (.npmrc)",
+        "bundle_path": "03_Keys_And_Shell/pkg_auth",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.npmrc", "darwin": "~/.npmrc", "linux": "~/.npmrc"},
+        "exclude": [],
+    },
+    {
+        "id": "nvim",
+        "name": "Neovim / Vim конфигурация",
+        "bundle_path": "04_IDE_And_Tools/nvim",
+        "default": False,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\nvim",
+            "darwin": "~/.config/nvim",
+            "linux": "~/.config/nvim",
+        },
+        "exclude": [],
+    },
 ]
 
 
@@ -410,7 +480,7 @@ def expand_dst(raw: str) -> Path:
         else:
             expanded = expanded.replace("%APPDATA%", f"{home}/.config")
             expanded = expanded.replace("%LOCALAPPDATA%", f"{home}/.local/share")
-        expanded = os.path.expanduser(expanded.replace("\\\\", "/"))
+        expanded = os.path.expanduser(expanded.replace("\\", "/"))
     return Path(expanded)
 
 
@@ -431,7 +501,42 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-class KovchegDesktopApp(tk.Tk):
+def export_it_snapshots(bundle_dir: Path) -> list[str]:
+    pkg_dir = bundle_dir / "06_System_Packages"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    snaps: list[str] = []
+
+    commands: list[tuple[str, list[str], Path]] = [
+        ("brew", ["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], pkg_dir / "Brewfile"),
+        ("winget", ["winget", "export", "-o", str(pkg_dir / "installed_packages.json"), "--accept-source-agreements"], pkg_dir / "installed_packages.json"),
+    ]
+    for bin_name, cmd, out_path in commands:
+        if shutil.which(bin_name):
+            subprocess.run(cmd, check=False)
+            if out_path.exists():
+                snaps.append(str(out_path.relative_to(bundle_dir)).replace("\\", "/"))
+
+    stdout_dumps: list[tuple[str, list[str], Path]] = [
+        ("dpkg", ["dpkg", "--get-selections"], pkg_dir / "apt_packages.txt"),
+        ("pacman", ["pacman", "-Qqe"], pkg_dir / "pacman_packages.txt"),
+        ("flatpak", ["flatpak", "list", "--app", "--columns=application"], pkg_dir / "flatpak_apps.txt"),
+        ("pip3", ["pip3", "list", "--format=freeze"], pkg_dir / "pip_packages.txt"),
+        ("npm", ["npm", "list", "-g", "--depth=0"], pkg_dir / "npm_global.txt"),
+        ("crontab", ["crontab", "-l"], pkg_dir / "crontab.txt"),
+        ("code", ["code", "--list-extensions"], bundle_dir / "04_IDE_And_Tools" / "vscode_extensions.txt"),
+    ]
+    for bin_name, cmd, out_path in stdout_dumps:
+        if shutil.which(bin_name):
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if res.stdout and res.stdout.strip():
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(res.stdout, encoding="utf-8")
+                snaps.append(str(out_path.relative_to(bundle_dir)).replace("\\", "/"))
+
+    return snaps
+
+
+class KovchegDesktopApp(tk.Tk if tk is not None else object):
     def __init__(self) -> None:
         super().__init__()
         self.sys_key = platform.system().lower()
@@ -547,7 +652,7 @@ class KovchegDesktopApp(tk.Tk):
     def _log(self, box: scrolledtext.ScrolledText, msg: str) -> None:
         def append() -> None:
             box.configure(state="normal")
-            box.insert("end", msg + "\\n")
+            box.insert("end", msg + "\n")
             box.see("end")
             box.configure(state="disabled")
         self.after(0, append)
@@ -657,7 +762,7 @@ class KovchegDesktopApp(tk.Tk):
                 else:
                     for root, dirs, files in os.walk(src, followlinks=False):
                         rel_root = Path(root).relative_to(src)
-                        rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\\\", "/")
+                        rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\", "/")
                         dirs[:] = [d for d in dirs if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes)]
                         (dst / rel_root).mkdir(parents=True, exist_ok=True)
                         for fname in files:
@@ -690,28 +795,7 @@ class KovchegDesktopApp(tk.Tk):
 
             self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
 
-        pkg_dir = bundle_dir / "06_System_Packages"
-        pkg_dir.mkdir(parents=True, exist_ok=True)
-        snaps = []
-        if shutil.which("winget"):
-            subprocess.run(["winget", "export", "-o", str(pkg_dir / "installed_packages.json"), "--accept-source-agreements"], check=False)
-            if (pkg_dir / "installed_packages.json").exists():
-                snaps.append("06_System_Packages/installed_packages.json")
-        if shutil.which("brew"):
-            subprocess.run(["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], check=False)
-            if (pkg_dir / "Brewfile").exists():
-                snaps.append("06_System_Packages/Brewfile")
-        if shutil.which("dpkg"):
-            res = subprocess.run(["dpkg", "--get-selections"], capture_output=True, text=True, check=False)
-            if res.stdout:
-                (pkg_dir / "apt_packages.txt").write_text(res.stdout, encoding="utf-8")
-                snaps.append("06_System_Packages/apt_packages.txt")
-        if shutil.which("code"):
-            res = subprocess.run(["code", "--list-extensions"], capture_output=True, text=True, check=False)
-            if res.stdout:
-                (bundle_dir / "04_IDE_And_Tools").mkdir(parents=True, exist_ok=True)
-                (bundle_dir / "04_IDE_And_Tools" / "vscode_extensions.txt").write_text(res.stdout, encoding="utf-8")
-                snaps.append("04_IDE_And_Tools/vscode_extensions.txt")
+        snaps = export_it_snapshots(bundle_dir)
 
         manifest = {
             "schema_version": "1.1",
@@ -801,5 +885,9 @@ class KovchegDesktopApp(tk.Tk):
 
 
 if __name__ == "__main__":
+    if tk is None:
+        print("Для графического окна требуется tkinter (на Debian/Ubuntu: sudo apt install python3-tk).", file=sys.stderr)
+        print("Для работы без GUI используйте консоль: python3 desktop/kovcheg_cli.py --help", file=sys.stderr)
+        sys.exit(1)
     app = KovchegDesktopApp()
     app.mainloop()

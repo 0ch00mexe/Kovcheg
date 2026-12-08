@@ -331,6 +331,36 @@ export const MIGRATION_ITEMS: MigrationItem[] = [
     defaultSelected: false,
     estimatedNote: '< 1 МБ',
   },
+  {
+    id: 'aws_cli',
+    name: 'AWS CLI профиль (~/.aws)',
+    category: 'keys',
+    description: 'Конфигурация профилей и ключи доступа AWS CLI.',
+    targetSubdir: '03_Keys_And_Shell/aws',
+    paths: {
+      windows: '%USERPROFILE%\\.aws',
+      macos: '~/.aws',
+      linux: '~/.aws',
+    },
+    preserves: ['config', 'credentials', 'Права 700/600'],
+    preservePermissions: true,
+    excludePatterns: ['cli/cache'],
+    defaultSelected: false,
+    estimatedNote: '< 2 МБ',
+  },
+  {
+    id: 'wsl_config',
+    name: 'WSL2 лимиты и настройки (.wslconfig)',
+    category: 'keys',
+    description: 'Ограничения памяти, CPU и сети для подсистемы Windows для Linux.',
+    targetSubdir: '03_Keys_And_Shell/wsl',
+    paths: {
+      windows: '%USERPROFILE%\\.wslconfig',
+    },
+    preserves: ['Лимиты RAM/CPU', 'Сетевые флаги WSL2'],
+    defaultSelected: false,
+    estimatedNote: '< 1 МБ',
+  },
 
   // 4. Редакторы и IDE
   {
@@ -638,6 +668,8 @@ export const MIGRATION_PRESETS: MigrationPreset[] = [
       'vpn_configs',
       'hosts_file',
       'npm_pip_rc',
+      'aws_cli',
+      'wsl_config',
       'vscode',
       'cursor',
       'jetbrains',
