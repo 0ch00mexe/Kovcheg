@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dev-dist/
 build/
 .DS_Store
 Thumbs.db
@@ -11,3 +12,4 @@ __pycache__/
 .env.local
 PC_Migration_*
 *.kovcheg
+public/assets/aistudio/
