@@ -574,13 +574,29 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def copy_entry(src: Path, dst: Path, excludes: list) -> tuple[int, int, int, dict]:
+def is_kovcheg_bundle_dir(path: Path) -> bool:
+    manifest_file = path / "manifest.json"
+    if not manifest_file.is_file():
+        return False
+    try:
+        head = manifest_file.read_text(encoding="utf-8", errors="ignore")[:512]
+        return '"schema_version"' in head and '"bundle_name"' in head
+    except OSError:
+        return False
+
+
+def copy_entry(src: Path, dst: Path, excludes: list, bundle_resolved: Path) -> tuple[int, int, int, dict]:
     files_copied = 0
     bytes_copied = 0
     skipped_large = 0
     sha_samples = {}
 
     if not src.exists():
+        return 0, 0, 0, {}
+
+    src_resolved = src.resolve()
+    if src_resolved == bundle_resolved or bundle_resolved in src_resolved.parents:
+        print("    [Пропуск: папка назначения внутри пути сбора]")
         return 0, 0, 0, {}
 
     if src.is_file():
@@ -597,10 +613,19 @@ def copy_entry(src: Path, dst: Path, excludes: list) -> tuple[int, int, int, dic
         rel_root = Path(root).relative_to(src)
         rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\\\", "/")
 
-        dirs[:] = [
-            d for d in dirs
-            if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes)
-        ]
+        kept_dirs = []
+        for d in dirs:
+            dp = Path(root) / d
+            try:
+                if dp.resolve() == bundle_resolved:
+                    continue
+            except OSError:
+                pass
+            if is_kovcheg_bundle_dir(dp):
+                continue
+            if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes):
+                kept_dirs.append(d)
+        dirs[:] = kept_dirs
 
         target_dir = dst / rel_root
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -676,8 +701,12 @@ def export_system_snapshots(bundle_root: Path) -> list[str]:
 
 def main() -> None:
     timestamp = datetime.now().strftime("%Y-%m-%d_%H%M")
-    bundle_dir = Path.cwd() / f"{BUNDLE_NAME}_{timestamp}"
+    bundle_dir = (Path.cwd() / f"{BUNDLE_NAME}_{timestamp}").resolve()
     bundle_dir.mkdir(parents=True, exist_ok=True)
+    (bundle_dir / "manifest.json").write_text(
+        json.dumps({"schema_version": "1.1", "bundle_name": BUNDLE_NAME, "status": "in_progress"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
 
     print("=" * 64)
     print(f"Ковчег (Оффлайн): сбор данных в {bundle_dir}")
@@ -718,7 +747,7 @@ def main() -> None:
             manifest_entries.append({**entry, "status": "not_found", "files_copied": 0, "bytes_copied": 0})
             continue
 
-        fc, bc, skipped_big, sha_samples = copy_entry(src, dst, entry.get("exclude", []))
+        fc, bc, skipped_big, sha_samples = copy_entry(src, dst, entry.get("exclude", []), bundle_dir)
         total_files += fc
         total_bytes += bc
         extra = f", пропущено крупных: {skipped_big}" if skipped_big else ""
@@ -868,6 +897,17 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def is_kovcheg_bundle_dir(path: Path) -> bool:
+    manifest_file = path / "manifest.json"
+    if not manifest_file.is_file():
+        return False
+    try:
+        head = manifest_file.read_text(encoding="utf-8", errors="ignore")[:512]
+        return '"schema_version"' in head and '"bundle_name"' in head
+    except OSError:
+        return False
+
+
 class KovchegDesktopApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -876,7 +916,7 @@ class KovchegDesktopApp(tk.Tk):
         self.minsize(780, 580)
 
         self.item_vars: dict[str, tk.BooleanVar] = {}
-        self.dest_dir_var = tk.StringVar(value=str(Path.home() / "Desktop"))
+        self.dest_dir_var = tk.StringVar(value=str(Path.home() / "Kovcheg_Backups"))
         self.bundle_name_var = tk.StringVar(value=DEFAULT_BUNDLE_NAME)
         self.max_mb_var = tk.StringVar(value=str(DEFAULT_MAX_MB))
         self.make_zip_var = tk.BooleanVar(value=${settings.archiveFormat !== 'folder' ? 'True' : 'False'})
@@ -1029,8 +1069,13 @@ class KovchegDesktopApp(tk.Tk):
 
         ts = datetime.now().strftime("%Y-%m-%d_%H%M")
         bname = self.bundle_name_var.get().strip() or "PC_Migration"
-        bundle_dir = Path(self.dest_dir_var.get()) / f"{bname}_{ts}"
+        bundle_dir = Path(self.dest_dir_var.get()).expanduser().resolve() / f"{bname}_{ts}"
         bundle_dir.mkdir(parents=True, exist_ok=True)
+        bundle_resolved = bundle_dir.resolve()
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps({"schema_version": "1.1", "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
+            encoding="utf-8",
+        )
         self._log(self.log_box, f"Старт оффлайн-сбора в: {bundle_dir}")
 
         active_entries = [e for e in DEFAULT_ENTRIES if e["id"] != "packages_snapshot" and self.item_vars.get(e["id"], tk.BooleanVar(value=False)).get()]
@@ -1048,6 +1093,13 @@ class KovchegDesktopApp(tk.Tk):
                 self._log(self.log_box, "   -> Не найдено, пропуск")
                 manifest_entries.append({**entry, "status": "not_found", "files_copied": 0, "bytes_copied": 0})
             else:
+                src_resolved = src.resolve()
+                if src_resolved == bundle_resolved or bundle_resolved in src_resolved.parents:
+                    self._log(self.log_box, "   -> Пропуск: папка назначения не может копировать саму себя")
+                    manifest_entries.append({**entry, "status": "skipped_self", "files_copied": 0, "bytes_copied": 0})
+                    self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
+                    continue
+
                 fc, bc = 0, 0
                 sha_samples = {}
                 excludes = entry.get("exclude", [])
@@ -1063,7 +1115,19 @@ class KovchegDesktopApp(tk.Tk):
                     for root, dirs, files in os.walk(src, followlinks=False):
                         rel_root = Path(root).relative_to(src)
                         rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\\\", "/")
-                        dirs[:] = [d for d in dirs if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes)]
+                        kept_dirs = []
+                        for d in dirs:
+                            dp = Path(root) / d
+                            try:
+                                if dp.resolve() == bundle_resolved:
+                                    continue
+                            except OSError:
+                                pass
+                            if is_kovcheg_bundle_dir(dp):
+                                continue
+                            if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes):
+                                kept_dirs.append(d)
+                        dirs[:] = kept_dirs
                         (dst / rel_root).mkdir(parents=True, exist_ok=True)
                         for fname in files:
                             rel_file = f"{rel_str}/{fname}".lstrip("/")
@@ -1339,12 +1403,14 @@ function Copy-MigrationItem {
     }
 
     New-Item -ItemType Directory -Path $DestPath -Force | Out-Null
+    $BundleDirName = Split-Path -Leaf $BundleRoot
     $RobocopyArgs = @($Source, $DestPath, "/E", "/COPY:DAT", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS")
     if ($MaxFileSizeBytes -gt 0) {
         $RobocopyArgs += "/MAX:$MaxFileSizeBytes"
     }
+    $RobocopyArgs += "/XD"
+    $RobocopyArgs += $BundleDirName
     if ($Excludes.Count -gt 0) {
-        $RobocopyArgs += "/XD"
         $RobocopyArgs += $Excludes
     }
     & robocopy @RobocopyArgs | Out-Null
@@ -1492,9 +1558,9 @@ collect_item() {
     mkdir -p "$dest"
     if command -v rsync >/dev/null 2>&1; then
       if [ "$MAX_SIZE_MB" -gt 0 ]; then
-        rsync -a --max-size="\${MAX_SIZE_MB}m" --info=stats1 "$@" "$src/" "$dest/"
+        rsync -a --max-size="\${MAX_SIZE_MB}m" --info=stats1 --exclude="$BUNDLE_NAME" "$@" "$src/" "$dest/"
       else
-        rsync -a --info=stats1 "$@" "$src/" "$dest/"
+        rsync -a --info=stats1 --exclude="$BUNDLE_NAME" "$@" "$src/" "$dest/"
       fi
     else
       cp -a "$src/." "$dest/"

@@ -33,6 +33,7 @@ from kovcheg_gui import (
     export_it_snapshots,
     file_sha256,
     is_excluded,
+    is_kovcheg_bundle_dir,
 )
 
 DEV_PRESET_IDS = {
@@ -71,6 +72,11 @@ def cmd_collect(args: argparse.Namespace) -> None:
     ts = datetime.now().strftime("%Y-%m-%d_%H%M")
     bundle_dir = Path(args.out).expanduser().resolve() / f"{args.name}_{ts}"
     bundle_dir.mkdir(parents=True, exist_ok=True)
+    bundle_resolved = bundle_dir.resolve()
+    (bundle_dir / "manifest.json").write_text(
+        json.dumps({"schema_version": "1.1", "bundle_name": args.name, "status": "in_progress"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
 
     max_bytes = args.max_mb * 1024 * 1024 if args.max_mb > 0 else 0
     extra_excludes = [s.strip() for s in args.exclude.split(",") if s.strip()]
@@ -129,6 +135,11 @@ def cmd_collect(args: argparse.Namespace) -> None:
             })
             continue
 
+        src_resolved = src.resolve()
+        if src_resolved == bundle_resolved or bundle_resolved in src_resolved.parents:
+            print("    [Пропуск: папка назначения внутри пути сбора]")
+            continue
+
         fc, bc = 0, 0
         sha_samples: dict[str, str] = {}
         if src.is_file():
@@ -143,7 +154,19 @@ def cmd_collect(args: argparse.Namespace) -> None:
             for root, dirs, files in os.walk(src, followlinks=False):
                 rel_root = Path(root).relative_to(src)
                 rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\", "/")
-                dirs[:] = [d for d in dirs if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes)]
+                kept_dirs = []
+                for d in dirs:
+                    dp = Path(root) / d
+                    try:
+                        if dp.resolve() == bundle_resolved:
+                            continue
+                    except OSError:
+                        pass
+                    if is_kovcheg_bundle_dir(dp):
+                        continue
+                    if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes):
+                        kept_dirs.append(d)
+                dirs[:] = kept_dirs
                 (dst / rel_root).mkdir(parents=True, exist_ok=True)
                 for fname in files:
                     rel_file = f"{rel_str}/{fname}".lstrip("/")

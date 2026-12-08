@@ -505,6 +505,17 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def is_kovcheg_bundle_dir(path: Path) -> bool:
+    manifest_file = path / "manifest.json"
+    if not manifest_file.is_file():
+        return False
+    try:
+        head = manifest_file.read_text(encoding="utf-8", errors="ignore")[:512]
+        return '"schema_version"' in head and '"bundle_name"' in head
+    except OSError:
+        return False
+
+
 def _normalize_app_name(name: str) -> str:
     cleaned = name.lower().strip()
     cleaned = re.sub(r"\((?:x64|x86|64-bit|32-bit|arm64|user|machine)\)", "", cleaned)
@@ -836,7 +847,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         self.custom_entries: list[dict] = []
         self.item_vars: dict[str, tk.BooleanVar] = {}
 
-        self.dest_dir_var = tk.StringVar(value=str(Path.home() / "Desktop"))
+        self.dest_dir_var = tk.StringVar(value=str(Path.home() / "Kovcheg_Backups"))
         self.bundle_name_var = tk.StringVar(value="PC_Migration")
         self.max_mb_var = tk.StringVar(value="500")
         self.excludes_var = tk.StringVar(value="*.iso, *.dmg")
@@ -1136,8 +1147,13 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
 
         ts = datetime.now().strftime("%Y-%m-%d_%H%M")
         bname = self.bundle_name_var.get().strip() or "PC_Migration"
-        bundle_dir = Path(self.dest_dir_var.get()) / f"{bname}_{ts}"
+        bundle_dir = Path(self.dest_dir_var.get()).expanduser().resolve() / f"{bname}_{ts}"
         bundle_dir.mkdir(parents=True, exist_ok=True)
+        bundle_resolved = bundle_dir.resolve()
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps({"schema_version": "1.1", "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
+            encoding="utf-8",
+        )
         self._log(self.log_box, f"Старт оффлайн-сбора в: {bundle_dir}")
 
         queue: list[dict] = []
@@ -1174,6 +1190,13 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                 self._log(self.log_box, "   -> Не найдено, пропуск")
                 manifest_entries.append({**entry, "status": "not_found", "files_copied": 0, "bytes_copied": 0})
             else:
+                src_resolved = src.resolve()
+                if src_resolved == bundle_resolved or bundle_resolved in src_resolved.parents:
+                    self._log(self.log_box, "   -> Пропуск: папка назначения не может копировать саму себя")
+                    manifest_entries.append({**entry, "status": "skipped_self", "files_copied": 0, "bytes_copied": 0})
+                    self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
+                    continue
+
                 fc, bc = 0, 0
                 sha_samples = {}
                 excludes = entry["exclude"]
@@ -1189,7 +1212,19 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                     for root, dirs, files in os.walk(src, followlinks=False):
                         rel_root = Path(root).relative_to(src)
                         rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\", "/")
-                        dirs[:] = [d for d in dirs if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes)]
+                        kept_dirs = []
+                        for d in dirs:
+                            dp = Path(root) / d
+                            try:
+                                if dp.resolve() == bundle_resolved:
+                                    continue
+                            except OSError:
+                                pass
+                            if is_kovcheg_bundle_dir(dp):
+                                continue
+                            if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes):
+                                kept_dirs.append(d)
+                        dirs[:] = kept_dirs
                         (dst / rel_root).mkdir(parents=True, exist_ok=True)
                         for fname in files:
                             rel_file = f"{rel_str}/{fname}".lstrip("/")
