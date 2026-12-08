@@ -1,0 +1,805 @@
+#!/usr/bin/env python3
+"""
+Ковчег — Универсальная оффлайн десктоп-утилита для сбора важных файлов, профилей браузеров,
+ключей и настроек приложений в одну переносимую папку (Windows / macOS / Linux).
+
+Автоматически определяет текущую ОС и подставляет реальные пути.
+Работает 100% оффлайн без интернета и сторонних библиотек.
+Запуск: python3 desktop/kovcheg_gui.py
+"""
+
+import fnmatch
+import hashlib
+import hmac
+import json
+import os
+import platform
+import shutil
+import socket
+import subprocess
+import threading
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
+
+MAGIC_HEADER = b"KOVCHEG1"
+HEAVY_EXCLUDES = [
+    "node_modules",
+    ".git/objects",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "ShaderCache",
+    ".DS_Store",
+    "Thumbs.db",
+]
+
+CATALOG = [
+    {
+        "id": "documents",
+        "name": "Документы (Documents)",
+        "bundle_path": "01_Personal/Documents",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\Documents", "darwin": "~/Documents", "linux": "~/Documents"},
+        "exclude": [],
+    },
+    {
+        "id": "desktop",
+        "name": "Рабочий стол (Desktop)",
+        "bundle_path": "01_Personal/Desktop",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\Desktop", "darwin": "~/Desktop", "linux": "~/Desktop"},
+        "exclude": ["*.lnk"],
+    },
+    {
+        "id": "downloads",
+        "name": "Загрузки (Downloads)",
+        "bundle_path": "01_Personal/Downloads",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\Downloads", "darwin": "~/Downloads", "linux": "~/Downloads"},
+        "exclude": ["*.crdownload", "*.part", "*.tmp"],
+    },
+    {
+        "id": "pictures",
+        "name": "Изображения и скриншоты",
+        "bundle_path": "01_Personal/Pictures",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\Pictures", "darwin": "~/Pictures", "linux": "~/Pictures"},
+        "exclude": [],
+    },
+    {
+        "id": "chrome",
+        "name": "Google Chrome (закладки, история, профиль)",
+        "bundle_path": "02_Browsers/Google_Chrome",
+        "default": True,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
+            "darwin": "~/Library/Application Support/Google/Chrome",
+            "linux": "~/.config/google-chrome",
+        },
+        "exclude": ["Service Worker/CacheStorage", "Crashpad"],
+    },
+    {
+        "id": "firefox",
+        "name": "Mozilla Firefox (профиль + пароли key4.db)",
+        "bundle_path": "02_Browsers/Firefox",
+        "default": True,
+        "paths": {
+            "windows": "%APPDATA%\\Mozilla\\Firefox",
+            "darwin": "~/Library/Application Support/Firefox",
+            "linux": "~/.mozilla/firefox",
+        },
+        "exclude": ["cache2", "startupCache", "thumbnails", "minidumps"],
+    },
+    {
+        "id": "brave",
+        "name": "Brave Browser",
+        "bundle_path": "02_Browsers/Brave",
+        "default": False,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data",
+            "darwin": "~/Library/Application Support/BraveSoftware/Brave-Browser",
+            "linux": "~/.config/BraveSoftware/Brave-Browser",
+        },
+        "exclude": ["Crashpad"],
+    },
+    {
+        "id": "edge",
+        "name": "Microsoft Edge",
+        "bundle_path": "02_Browsers/Microsoft_Edge",
+        "default": False,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+            "darwin": "~/Library/Application Support/Microsoft Edge",
+            "linux": "~/.config/microsoft-edge",
+        },
+        "exclude": ["Crashpad"],
+    },
+    {
+        "id": "yandex",
+        "name": "Яндекс Браузер",
+        "bundle_path": "02_Browsers/YandexBrowser",
+        "default": False,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Yandex\\YandexBrowser\\User Data",
+            "darwin": "~/Library/Application Support/Yandex/YandexBrowser",
+            "linux": "~/.config/yandex-browser",
+        },
+        "exclude": ["Crashpad"],
+    },
+    {
+        "id": "safari",
+        "name": "Safari (macOS)",
+        "bundle_path": "02_Browsers/Safari",
+        "default": False,
+        "paths": {"darwin": "~/Library/Safari"},
+        "exclude": ["Favicon Cache", "Touch Icons Cache"],
+    },
+    {
+        "id": "ssh",
+        "name": "SSH-ключи и config (~/.ssh)",
+        "bundle_path": "03_Keys_And_Shell/ssh",
+        "default": True,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.ssh", "darwin": "~/.ssh", "linux": "~/.ssh"},
+        "exclude": [],
+    },
+    {
+        "id": "gnupg",
+        "name": "GPG-ключи (~/.gnupg)",
+        "bundle_path": "03_Keys_And_Shell/gnupg",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%APPDATA%\\gnupg", "darwin": "~/.gnupg", "linux": "~/.gnupg"},
+        "exclude": ["S.gpg-agent*", "*.lock"],
+    },
+    {
+        "id": "gitconfig",
+        "name": "Git конфигурация (.gitconfig)",
+        "bundle_path": "03_Keys_And_Shell/git",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\.gitconfig", "darwin": "~/.gitconfig", "linux": "~/.gitconfig"},
+        "exclude": [],
+    },
+    {
+        "id": "shell_rc",
+        "name": "Профили терминала (.zshrc / .bashrc / WinTerminal)",
+        "bundle_path": "03_Keys_And_Shell/terminal",
+        "default": True,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState\\settings.json",
+            "darwin": "~/.zshrc",
+            "linux": "~/.bashrc",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "vpn_configs",
+        "name": "VPN-профили (OpenVPN)",
+        "bundle_path": "03_Keys_And_Shell/vpn",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {
+            "windows": "%USERPROFILE%\\OpenVPN\\config",
+            "darwin": "~/Library/Application Support/OpenVPN Connect",
+            "linux": "~/.config/openvpn",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "hosts_file",
+        "name": "Системный файл hosts",
+        "bundle_path": "03_Keys_And_Shell/hosts",
+        "default": False,
+        "paths": {
+            "windows": "C:\\Windows\\System32\\drivers\\etc\\hosts",
+            "darwin": "/etc/hosts",
+            "linux": "/etc/hosts",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "vscode",
+        "name": "Visual Studio Code (настройки + расширения)",
+        "bundle_path": "04_IDE_And_Tools/VSCode",
+        "default": True,
+        "paths": {
+            "windows": "%APPDATA%\\Code\\User",
+            "darwin": "~/Library/Application Support/Code/User",
+            "linux": "~/.config/Code/User",
+        },
+        "exclude": ["workspaceStorage", "History"],
+    },
+    {
+        "id": "cursor",
+        "name": "Cursor IDE",
+        "bundle_path": "04_IDE_And_Tools/Cursor",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\Cursor\\User",
+            "darwin": "~/Library/Application Support/Cursor/User",
+            "linux": "~/.config/Cursor/User",
+        },
+        "exclude": ["workspaceStorage", "History"],
+    },
+    {
+        "id": "jetbrains",
+        "name": "JetBrains IDEs (IntelliJ, PyCharm, WebStorm)",
+        "bundle_path": "04_IDE_And_Tools/JetBrains",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\JetBrains",
+            "darwin": "~/Library/Application Support/JetBrains",
+            "linux": "~/.config/JetBrains",
+        },
+        "exclude": ["caches", "log"],
+    },
+    {
+        "id": "obsidian",
+        "name": "Obsidian (настройки)",
+        "bundle_path": "04_IDE_And_Tools/Obsidian",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\obsidian",
+            "darwin": "~/Library/Application Support/obsidian",
+            "linux": "~/.config/obsidian",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "postman",
+        "name": "Postman (коллекции)",
+        "bundle_path": "04_IDE_And_Tools/Postman",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\Postman",
+            "darwin": "~/Library/Application Support/Postman",
+            "linux": "~/.config/Postman",
+        },
+        "exclude": ["logs"],
+    },
+    {
+        "id": "telegram",
+        "name": "Telegram Desktop (tdata — активная сессия)",
+        "bundle_path": "05_Apps/Telegram",
+        "default": True,
+        "paths": {
+            "windows": "%APPDATA%\\Telegram Desktop\\tdata",
+            "darwin": "~/Library/Application Support/Telegram Desktop/tdata",
+            "linux": "~/.local/share/TelegramDesktop/tdata",
+        },
+        "exclude": ["user_data", "user_data#*", "dumps", "temp"],
+    },
+    {
+        "id": "discord",
+        "name": "Discord (настройки и бинды)",
+        "bundle_path": "05_Apps/Discord",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\discord",
+            "darwin": "~/Library/Application Support/discord",
+            "linux": "~/.config/discord",
+        },
+        "exclude": ["Crashpad"],
+    },
+    {
+        "id": "thunderbird",
+        "name": "Mozilla Thunderbird (почта)",
+        "bundle_path": "05_Apps/Thunderbird",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\Thunderbird",
+            "darwin": "~/Library/Thunderbird",
+            "linux": "~/.thunderbird",
+        },
+        "exclude": ["cache2", "startupCache"],
+    },
+    {
+        "id": "obs",
+        "name": "OBS Studio (сцены и профили)",
+        "bundle_path": "05_Apps/OBS_Studio",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\obs-studio",
+            "darwin": "~/Library/Application Support/obs-studio",
+            "linux": "~/.config/obs-studio",
+        },
+        "exclude": ["logs", "crashes"],
+    },
+    {
+        "id": "dbeaver",
+        "name": "DBeaver (подключения к БД)",
+        "bundle_path": "05_Apps/DBeaver",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\DBeaverData\\workspace6",
+            "darwin": "~/Library/DBeaverData/workspace6",
+            "linux": "~/.local/share/DBeaverData/workspace6",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "steam_userdata",
+        "name": "Steam (сохранения игр userdata)",
+        "bundle_path": "05_Apps/Steam_userdata",
+        "default": False,
+        "paths": {
+            "windows": "C:\\Program Files (x86)\\Steam\\userdata",
+            "darwin": "~/Library/Application Support/Steam/userdata",
+            "linux": "~/.local/share/Steam/userdata",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "fonts",
+        "name": "Пользовательские шрифты",
+        "bundle_path": "05_Apps/Fonts",
+        "default": True,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Microsoft\\Windows\\Fonts",
+            "darwin": "~/Library/Fonts",
+            "linux": "~/.local/share/fonts",
+        },
+        "exclude": [],
+    },
+]
+
+
+def _derive_keys(password: str, salt: bytes) -> tuple[bytes, bytes]:
+    master = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 200_000, dklen=64)
+    return master[:32], master[32:]
+
+
+def _xor_keystream(enc_key: bytes, nonce: bytes, data: bytes) -> bytes:
+    out = bytearray(len(data))
+    counter = 0
+    offset = 0
+    while offset < len(data):
+        block = hashlib.sha256(enc_key + nonce + counter.to_bytes(8, "big")).digest()
+        chunk_len = min(32, len(data) - offset)
+        for i in range(chunk_len):
+            out[offset + i] = data[offset + i] ^ block[i]
+        offset += chunk_len
+        counter += 1
+    return bytes(out)
+
+
+def encrypt_file_kovcheg(src_path: Path, dst_path: Path, password: str) -> None:
+    salt = os.urandom(16)
+    nonce = os.urandom(16)
+    enc_key, mac_key = _derive_keys(password, salt)
+    ciphertext = _xor_keystream(enc_key, nonce, src_path.read_bytes())
+    mac = hmac.new(mac_key, MAGIC_HEADER + salt + nonce + ciphertext, hashlib.sha256).digest()
+    dst_path.write_bytes(MAGIC_HEADER + salt + nonce + mac + ciphertext)
+
+
+def decrypt_file_kovcheg(enc_path: Path, dst_path: Path, password: str) -> None:
+    blob = enc_path.read_bytes()
+    if len(blob) < 72 or blob[:8] != MAGIC_HEADER:
+        raise ValueError("Файл не является корректным шифроархивом Ковчег (.kovcheg)")
+    salt, nonce, expected_mac, ciphertext = blob[8:24], blob[24:40], blob[40:72], blob[72:]
+    enc_key, mac_key = _derive_keys(password, salt)
+    actual_mac = hmac.new(mac_key, MAGIC_HEADER + salt + nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(expected_mac, actual_mac):
+        raise ValueError("Неверный пароль или повреждённый архив")
+    dst_path.write_bytes(_xor_keystream(enc_key, nonce, ciphertext))
+
+
+def expand_src(raw: str) -> Path:
+    return Path(os.path.expanduser(os.path.expandvars(raw)))
+
+
+def expand_dst(raw: str) -> Path:
+    sys_name = platform.system().lower()
+    expanded = raw
+    if sys_name == "windows":
+        expanded = os.path.expandvars(expanded)
+        if expanded.startswith("~/") or expanded == "~":
+            expanded = str(Path.home() / expanded[2:])
+    else:
+        home = str(Path.home())
+        expanded = expanded.replace("%USERPROFILE%", home)
+        if sys_name == "darwin":
+            expanded = expanded.replace("%APPDATA%", f"{home}/Library/Application Support")
+            expanded = expanded.replace("%LOCALAPPDATA%", f"{home}/Library/Application Support")
+        else:
+            expanded = expanded.replace("%APPDATA%", f"{home}/.config")
+            expanded = expanded.replace("%LOCALAPPDATA%", f"{home}/.local/share")
+        expanded = os.path.expanduser(expanded.replace("\\\\", "/"))
+    return Path(expanded)
+
+
+def is_excluded(rel_path: str, patterns: list[str]) -> bool:
+    parts = Path(rel_path).parts
+    name = Path(rel_path).name
+    for pat in patterns:
+        if fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(rel_path, pat) or any(fnmatch.fnmatch(p, pat) for p in parts):
+            return True
+    return False
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class KovchegDesktopApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sys_key = platform.system().lower()
+        if self.sys_key not in ("windows", "darwin", "linux"):
+            self.sys_key = "linux"
+
+        self.title(f"Ковчег — Оффлайн перенос системы ({platform.system()})")
+        self.geometry("900x700")
+        self.minsize(780, 580)
+
+        self.active_catalog = [item for item in CATALOG if self.sys_key in item["paths"]]
+        self.custom_entries: list[dict] = []
+        self.item_vars: dict[str, tk.BooleanVar] = {}
+
+        self.dest_dir_var = tk.StringVar(value=str(Path.home() / "Desktop"))
+        self.bundle_name_var = tk.StringVar(value="PC_Migration")
+        self.max_mb_var = tk.StringVar(value="500")
+        self.excludes_var = tk.StringVar(value="*.iso, *.dmg")
+        self.make_zip_var = tk.BooleanVar(value=False)
+        self.encrypt_var = tk.BooleanVar(value=False)
+        self.password_var = tk.StringVar(value="")
+
+        self.restore_source_var = tk.StringVar(value="")
+        self.restore_dry_var = tk.BooleanVar(value=True)
+        self.restore_pwd_var = tk.StringVar(value="")
+
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        notebook = ttk.Notebook(self)
+        notebook.pack(fill="both", expand=True, padx=12, pady=12)
+
+        collect_tab = ttk.Frame(notebook, padding=12)
+        restore_tab = ttk.Frame(notebook, padding=12)
+        notebook.add(collect_tab, text="1. Собрать с этого ПК")
+        notebook.add(restore_tab, text="2. Восстановить на новом ПК")
+
+        top_cfg = ttk.LabelFrame(collect_tab, text="Настройки сборки (полностью оффлайн)", padding=10)
+        top_cfg.pack(fill="x", pady=(0, 10))
+
+        row1 = ttk.Frame(top_cfg)
+        row1.pack(fill="x", pady=2)
+        ttk.Label(row1, text="Куда сохранить:", width=18).pack(side="left")
+        ttk.Entry(row1, textvariable=self.dest_dir_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(row1, text="Выбрать...", command=self._choose_dest_dir).pack(side="left")
+
+        row2 = ttk.Frame(top_cfg)
+        row2.pack(fill="x", pady=4)
+        ttk.Label(row2, text="Имя папки:", width=18).pack(side="left")
+        ttk.Entry(row2, textvariable=self.bundle_name_var, width=20).pack(side="left", padx=(6, 12))
+        ttk.Label(row2, text="Лимит файла (МБ, 0=без):").pack(side="left")
+        ttk.Entry(row2, textvariable=self.max_mb_var, width=7).pack(side="left", padx=(6, 12))
+        ttk.Label(row2, text="Маски исключений:").pack(side="left")
+        ttk.Entry(row2, textvariable=self.excludes_var, width=18).pack(side="left", padx=6)
+
+        row3 = ttk.Frame(top_cfg)
+        row3.pack(fill="x", pady=4)
+        ttk.Checkbutton(row3, text="Упаковать в .zip", variable=self.make_zip_var).pack(side="left", padx=(0, 14))
+        ttk.Checkbutton(row3, text="Зашифровать паролем (.kovcheg)", variable=self.encrypt_var).pack(side="left", padx=(0, 8))
+        ttk.Entry(row3, textvariable=self.password_var, show="*", width=22).pack(side="left")
+        ttk.Button(row3, text="+ Добавить свою папку", command=self._add_custom_folder).pack(side="right")
+
+        items_frame = ttk.LabelFrame(collect_tab, text="Что собрать в одну папку", padding=8)
+        items_frame.pack(fill="both", expand=True, pady=(0, 10))
+
+        canvas = tk.Canvas(items_frame, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(items_frame, orient="vertical", command=canvas.yview)
+        self.list_inner = ttk.Frame(canvas)
+        self.list_inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=self.list_inner, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        for item in self.active_catalog:
+            var = tk.BooleanVar(value=item["default"])
+            self.item_vars[item["id"]] = var
+            src_path = item["paths"][self.sys_key]
+            row = ttk.Frame(self.list_inner)
+            row.pack(fill="x", pady=2)
+            ttk.Checkbutton(row, text=f"{item['name']}  ({src_path})", variable=var).pack(side="left", anchor="w")
+
+        actions_row = ttk.Frame(collect_tab)
+        actions_row.pack(fill="x", pady=(0, 8))
+        self.collect_btn = ttk.Button(actions_row, text="Собрать всё в одну папку", command=self._start_collect)
+        self.collect_btn.pack(side="left")
+        self.progress = ttk.Progressbar(actions_row, mode="determinate")
+        self.progress.pack(side="left", fill="x", expand=True, padx=10)
+
+        self.log_box = scrolledtext.ScrolledText(collect_tab, height=8, state="disabled", font=("Courier", 9))
+        self.log_box.pack(fill="x")
+
+        # --- TAB 2: RESTORE ---
+        res_cfg = ttk.LabelFrame(restore_tab, text="Папка переноса (с manifest.json) или шифроархив .kovcheg", padding=10)
+        res_cfg.pack(fill="x", pady=(0, 10))
+
+        r1 = ttk.Frame(res_cfg)
+        r1.pack(fill="x", pady=3)
+        ttk.Entry(r1, textvariable=self.restore_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(r1, text="Выбрать папку...", command=self._choose_restore_dir).pack(side="left", padx=(0, 4))
+        ttk.Button(r1, text="Файл .kovcheg...", command=self._choose_restore_file).pack(side="left")
+
+        r2 = ttk.Frame(res_cfg)
+        r2.pack(fill="x", pady=4)
+        ttk.Checkbutton(r2, text="Только предпросмотр без записи (--dry-run)", variable=self.restore_dry_var).pack(side="left", padx=(0, 14))
+        ttk.Label(r2, text="Пароль (если .kovcheg):").pack(side="left")
+        ttk.Entry(r2, textvariable=self.restore_pwd_var, show="*", width=20).pack(side="left", padx=6)
+
+        ttk.Button(restore_tab, text="Запустить восстановление", command=self._start_restore).pack(anchor="w", pady=(0, 8))
+        self.restore_log = scrolledtext.ScrolledText(restore_tab, height=20, state="disabled", font=("Courier", 9))
+        self.restore_log.pack(fill="both", expand=True)
+
+    def _log(self, box: scrolledtext.ScrolledText, msg: str) -> None:
+        def append() -> None:
+            box.configure(state="normal")
+            box.insert("end", msg + "\\n")
+            box.see("end")
+            box.configure(state="disabled")
+        self.after(0, append)
+
+    def _choose_dest_dir(self) -> None:
+        picked = filedialog.askdirectory(initialdir=self.dest_dir_var.get())
+        if picked:
+            self.dest_dir_var.set(picked)
+
+    def _add_custom_folder(self) -> None:
+        picked = filedialog.askdirectory(title="Выберите дополнительную папку для переноса")
+        if not picked:
+            return
+        folder_name = Path(picked).name or "CustomFolder"
+        cid = f"custom_{len(self.custom_entries) + 1}"
+        entry = {
+            "id": cid,
+            "name": f"Своя папка: {folder_name}",
+            "bundle_path": f"07_Custom/{folder_name}",
+            "source_path": picked,
+            "exclude": [],
+            "preserve_permissions": False,
+        }
+        self.custom_entries.append(entry)
+        var = tk.BooleanVar(value=True)
+        self.item_vars[cid] = var
+        row = ttk.Frame(self.list_inner)
+        row.pack(fill="x", pady=2)
+        ttk.Checkbutton(row, text=f"{entry['name']}  ({picked})", variable=var).pack(side="left", anchor="w")
+
+    def _choose_restore_dir(self) -> None:
+        picked = filedialog.askdirectory()
+        if picked:
+            self.restore_source_var.set(picked)
+
+    def _choose_restore_file(self) -> None:
+        picked = filedialog.askopenfilename(filetypes=[("Kovcheg Encrypted", "*.kovcheg"), ("All", "*.*")])
+        if picked:
+            self.restore_source_var.set(picked)
+
+    def _start_collect(self) -> None:
+        if self.encrypt_var.get() and not self.password_var.get():
+            messagebox.showwarning("Пароль", "Укажите пароль для шифрования архива .kovcheg.")
+            return
+        self.collect_btn.configure(state="disabled")
+        threading.Thread(target=self._run_collect_worker, daemon=True).start()
+
+    def _run_collect_worker(self) -> None:
+        try:
+            max_mb = int(self.max_mb_var.get() or "0")
+        except ValueError:
+            max_mb = 0
+        max_bytes = max_mb * 1024 * 1024
+        extra_excludes = [s.strip() for s in self.excludes_var.get().split(",") if s.strip()]
+
+        ts = datetime.now().strftime("%Y-%m-%d_%H%M")
+        bname = self.bundle_name_var.get().strip() or "PC_Migration"
+        bundle_dir = Path(self.dest_dir_var.get()) / f"{bname}_{ts}"
+        bundle_dir.mkdir(parents=True, exist_ok=True)
+        self._log(self.log_box, f"Старт оффлайн-сбора в: {bundle_dir}")
+
+        queue: list[dict] = []
+        for item in self.active_catalog:
+            if self.item_vars.get(item["id"], tk.BooleanVar(value=False)).get():
+                queue.append({
+                    "id": item["id"],
+                    "name": item["name"],
+                    "bundle_path": item["bundle_path"],
+                    "source_path": item["paths"][self.sys_key],
+                    "target_restore_path": item["paths"].get(self.sys_key),
+                    "exclude": list(set(HEAVY_EXCLUDES + item.get("exclude", []) + extra_excludes)),
+                    "preserve_permissions": bool(item.get("preserve_permissions", False)),
+                })
+        for custom in self.custom_entries:
+            if self.item_vars.get(custom["id"], tk.BooleanVar(value=False)).get():
+                queue.append({
+                    **custom,
+                    "target_restore_path": custom["source_path"],
+                    "exclude": list(set(HEAVY_EXCLUDES + extra_excludes)),
+                })
+
+        total_steps = max(1, len(queue))
+        manifest_entries = []
+        total_files = 0
+        total_bytes = 0
+
+        for idx, entry in enumerate(queue, start=1):
+            src = expand_src(entry["source_path"])
+            dst = bundle_dir / entry["bundle_path"]
+            self._log(self.log_box, f"[{idx}/{total_steps}] {entry['name']} ({src})")
+
+            if not src.exists():
+                self._log(self.log_box, "   -> Не найдено, пропуск")
+                manifest_entries.append({**entry, "status": "not_found", "files_copied": 0, "bytes_copied": 0})
+            else:
+                fc, bc = 0, 0
+                sha_samples = {}
+                excludes = entry["exclude"]
+                if src.is_file():
+                    sz = src.stat().st_size
+                    if max_bytes == 0 or sz <= max_bytes:
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, dst)
+                        fc, bc = 1, sz
+                        if sz < 20 * 1024 * 1024:
+                            sha_samples[src.name] = file_sha256(dst)
+                else:
+                    for root, dirs, files in os.walk(src, followlinks=False):
+                        rel_root = Path(root).relative_to(src)
+                        rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\\\", "/")
+                        dirs[:] = [d for d in dirs if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes)]
+                        (dst / rel_root).mkdir(parents=True, exist_ok=True)
+                        for fname in files:
+                            rel_file = f"{rel_str}/{fname}".lstrip("/")
+                            if is_excluded(rel_file, excludes):
+                                continue
+                            sf = Path(root) / fname
+                            df = dst / rel_root / fname
+                            try:
+                                sz = sf.stat().st_size
+                                if max_bytes > 0 and sz > max_bytes:
+                                    continue
+                                shutil.copy2(sf, df)
+                                fc += 1
+                                bc += sz
+                                if len(sha_samples) < 40 and sz < 15 * 1024 * 1024:
+                                    sha_samples[rel_file] = file_sha256(df)
+                            except OSError:
+                                pass
+                total_files += fc
+                total_bytes += bc
+                self._log(self.log_box, f"   -> Скопировано: {fc} файлов ({bc / (1024 * 1024):.2f} МБ)")
+                manifest_entries.append({
+                    **entry,
+                    "status": "collected",
+                    "files_copied": fc,
+                    "bytes_copied": bc,
+                    "sha256_sample": sha_samples,
+                })
+
+            self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
+
+        pkg_dir = bundle_dir / "06_System_Packages"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        snaps = []
+        if shutil.which("winget"):
+            subprocess.run(["winget", "export", "-o", str(pkg_dir / "installed_packages.json"), "--accept-source-agreements"], check=False)
+            if (pkg_dir / "installed_packages.json").exists():
+                snaps.append("06_System_Packages/installed_packages.json")
+        if shutil.which("brew"):
+            subprocess.run(["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], check=False)
+            if (pkg_dir / "Brewfile").exists():
+                snaps.append("06_System_Packages/Brewfile")
+        if shutil.which("dpkg"):
+            res = subprocess.run(["dpkg", "--get-selections"], capture_output=True, text=True, check=False)
+            if res.stdout:
+                (pkg_dir / "apt_packages.txt").write_text(res.stdout, encoding="utf-8")
+                snaps.append("06_System_Packages/apt_packages.txt")
+        if shutil.which("code"):
+            res = subprocess.run(["code", "--list-extensions"], capture_output=True, text=True, check=False)
+            if res.stdout:
+                (bundle_dir / "04_IDE_And_Tools").mkdir(parents=True, exist_ok=True)
+                (bundle_dir / "04_IDE_And_Tools" / "vscode_extensions.txt").write_text(res.stdout, encoding="utf-8")
+                snaps.append("04_IDE_And_Tools/vscode_extensions.txt")
+
+        manifest = {
+            "schema_version": "1.1",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "hostname": socket.gethostname(),
+            "source_os": f"{platform.system()} {platform.release()}",
+            "bundle_name": bname,
+            "total_files": total_files,
+            "total_size_bytes": total_bytes,
+            "entries": manifest_entries,
+            "system_snapshots": snaps,
+        }
+        (bundle_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        if self.make_zip_var.get() or self.encrypt_var.get():
+            self._log(self.log_box, "Упаковка в ZIP...")
+            zpath = Path(shutil.make_archive(str(bundle_dir), "zip", root_dir=bundle_dir.parent, base_dir=bundle_dir.name))
+            if self.encrypt_var.get():
+                epath = zpath.with_suffix(".zip.kovcheg")
+                encrypt_file_kovcheg(zpath, epath, self.password_var.get())
+                zpath.unlink(missing_ok=True)
+                self._log(self.log_box, f"Готово! Зашифрованный файл: {epath}")
+            else:
+                self._log(self.log_box, f"Готово! ZIP-архив: {zpath}")
+        else:
+            self._log(self.log_box, f"Готово! Собрано {total_files} файлов в {bundle_dir}")
+
+        self.after(0, lambda: self.collect_btn.configure(state="normal"))
+
+    def _start_restore(self) -> None:
+        src = self.restore_source_var.get().strip()
+        if not src:
+            messagebox.showwarning("Источник", "Укажите собранную папку или файл .kovcheg.")
+            return
+        threading.Thread(target=self._run_restore_worker, args=(Path(src),), daemon=True).start()
+
+    def _run_restore_worker(self, src: Path) -> None:
+        try:
+            work_dir = src
+            if src.is_file() and src.suffix == ".kovcheg":
+                pwd = self.restore_pwd_var.get()
+                if not pwd:
+                    self._log(self.restore_log, "[Ошибка] Введите пароль для расшифровки .kovcheg")
+                    return
+                tmp_zip = src.with_suffix(".zip")
+                self._log(self.restore_log, f"Расшифровка {src.name}...")
+                decrypt_file_kovcheg(src, tmp_zip, pwd)
+                with zipfile.ZipFile(tmp_zip, "r") as zf:
+                    zf.extractall(src.parent)
+                tmp_zip.unlink(missing_ok=True)
+                candidate = src.parent / src.stem.replace(".zip", "")
+                work_dir = candidate if candidate.exists() else src.parent
+
+            mfile = work_dir / "manifest.json"
+            if not mfile.exists():
+                self._log(self.restore_log, f"[Ошибка] Не найден manifest.json в {work_dir}")
+                return
+
+            manifest = json.loads(mfile.read_text(encoding="utf-8"))
+            dry = self.restore_dry_var.get()
+            self._log(self.restore_log, f"План восстановления ({'DRY-RUN' if dry else 'ЗАПИСЬ'}): {manifest.get('bundle_name')}")
+
+            for entry in manifest.get("entries", []):
+                bsrc = work_dir / entry["bundle_path"]
+                if not bsrc.exists():
+                    continue
+                dst = expand_dst(entry.get("target_restore_path") or entry["source_path"])
+                self._log(self.restore_log, f"-> {entry['name']} => {dst}")
+                if not dry:
+                    if bsrc.is_file():
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(bsrc, dst)
+                    else:
+                        for r, _, files in os.walk(bsrc):
+                            rel = Path(r).relative_to(bsrc)
+                            (dst / rel).mkdir(parents=True, exist_ok=True)
+                            for fn in files:
+                                shutil.copy2(Path(r) / fn, dst / rel / fn)
+                    if entry.get("preserve_permissions") and platform.system().lower() != "windows":
+                        try:
+                            os.chmod(dst, 0o700 if dst.is_dir() else 0o600)
+                        except OSError:
+                            pass
+            self._log(self.restore_log, "Завершено.")
+        except Exception as exc:
+            self._log(self.restore_log, f"[Ошибка] {exc}")
+
+
+if __name__ == "__main__":
+    app = KovchegDesktopApp()
+    app.mainloop()

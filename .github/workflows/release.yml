@@ -1,0 +1,81 @@
+name: Build & Release Desktop Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: Kovcheg-Windows
+            upload_path: dist/Kovcheg-Windows.exe
+          - os: macos-latest
+            artifact_name: Kovcheg-macOS
+            upload_path: dist/Kovcheg-macOS.zip
+          - os: ubuntu-latest
+            artifact_name: Kovcheg-Linux
+            upload_path: dist/Kovcheg-Linux
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Linux tkinter (if Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build desktop executable
+        run: |
+          pyinstaller --onefile --windowed --name "${{ matrix.artifact_name }}" desktop/kovcheg_gui.py
+
+      - name: Package macOS app bundle
+        if: runner.os == 'macOS'
+        run: |
+          cd dist
+          zip -r "Kovcheg-macOS.zip" "Kovcheg-macOS.app"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.upload_path }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/Kovcheg-Windows/*
+            artifacts/Kovcheg-macOS/*
+            artifacts/Kovcheg-Linux/*
+          generate_release_notes: true

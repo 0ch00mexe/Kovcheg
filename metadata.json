@@ -1,0 +1,6 @@
+{
+  "name": "Ковчег — Перенос системы",
+  "description": "Утилита для сбора важных файлов, профилей браузеров, ключей и настроек приложений в одну переносимую папку для Windows, macOS и Linux.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
