@@ -1156,17 +1156,19 @@ class KovchegDesktopApp(tk.Tk):
         # System packages snapshot
         pkg_dir = bundle_dir / "06_System_Packages"
         pkg_dir.mkdir(parents=True, exist_ok=True)
+        self._log(self.log_box, "Сохранение списка программ и пакетов (06_System_Packages)...")
         snaps = export_human_apps_report(bundle_dir)
+        run_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if platform.system().lower() == "windows" else 0
         if shutil.which("winget"):
-            subprocess.run(["winget", "export", "-o", str(pkg_dir / "installed_packages.json"), "--accept-source-agreements"], check=False)
+            subprocess.run(["winget", "export", "-o", str(pkg_dir / "installed_packages.json"), "--accept-source-agreements"], capture_output=True, text=True, encoding="utf-8", errors="ignore", creationflags=run_flags, check=False)
             if (pkg_dir / "installed_packages.json").exists():
                 snaps.append("06_System_Packages/installed_packages.json")
         if shutil.which("brew"):
-            subprocess.run(["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], check=False)
+            subprocess.run(["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], capture_output=True, text=True, check=False)
             if (pkg_dir / "Brewfile").exists():
                 snaps.append("06_System_Packages/Brewfile")
         if shutil.which("code"):
-            res = subprocess.run(["code", "--list-extensions"], capture_output=True, text=True, check=False)
+            res = subprocess.run(["code", "--list-extensions"], capture_output=True, text=True, encoding="utf-8", errors="ignore", creationflags=run_flags, check=False)
             if res.stdout:
                 (bundle_dir / "04_IDE_And_Tools").mkdir(parents=True, exist_ok=True)
                 (bundle_dir / "04_IDE_And_Tools" / "vscode_extensions.txt").write_text(res.stdout, encoding="utf-8")

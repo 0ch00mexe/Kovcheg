@@ -786,6 +786,19 @@ def compare_installed_apps(old_apps: list[dict]) -> tuple[list[dict], list[dict]
     return missing, installed
 
 
+def _run_quiet(cmd: list[str]) -> subprocess.CompletedProcess:
+    kwargs: dict = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "ignore",
+        "check": False,
+    }
+    if platform.system().lower() == "windows":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    return subprocess.run(cmd, **kwargs)
+
+
 def export_it_snapshots(bundle_dir: Path) -> list[str]:
     pkg_dir = bundle_dir / "06_System_Packages"
     pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -797,7 +810,7 @@ def export_it_snapshots(bundle_dir: Path) -> list[str]:
     ]
     for bin_name, cmd, out_path in commands:
         if shutil.which(bin_name):
-            subprocess.run(cmd, check=False)
+            _run_quiet(cmd)
             if out_path.exists():
                 snaps.append(str(out_path.relative_to(bundle_dir)).replace("\\", "/"))
 
@@ -812,7 +825,7 @@ def export_it_snapshots(bundle_dir: Path) -> list[str]:
     ]
     for bin_name, cmd, out_path in stdout_dumps:
         if shutil.which(bin_name):
-            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            res = _run_quiet(cmd)
             if res.stdout and res.stdout.strip():
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.write_text(res.stdout, encoding="utf-8")
@@ -1256,7 +1269,10 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
 
             self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
 
+        self._log(self.log_box, "Сохранение списка программ и пакетов (06_System_Packages)...")
         snaps = export_it_snapshots(bundle_dir)
+        if snaps:
+            self._log(self.log_box, f"   -> Готово: {len(snaps)} файлов (в т.ч. МОИ_ПРОГРАММЫ.txt и .html)")
 
         manifest = {
             "schema_version": "1.1",
