@@ -86,8 +86,8 @@ export function buildManifestPreview(
   }
 
   return {
-    schema_version: '2.0',
-    generator: 'Ковчег 2.0 — Оффлайн переезд и архив систем',
+    schema_version: '3.0.0',
+    generator: 'Ковчег 3.0 — Оффлайн переезд и архив систем',
     bundle_name: settings.bundleName,
     source_os: sourceOS,
     target_os_hint: targetOS,
@@ -266,14 +266,20 @@ def export_human_apps_report(bundle_dir: Path) -> list[str]:
         for i, a in enumerate(apps, start=1)
     )
     html_doc = (
-        '<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Мои программы</title>'
-        '<style>body{font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a;max-width:860px;margin:28px auto;padding:0 16px}'
-        '.head,.list{background:#fff;border:1px solid #e2e8f0;border-radius:12px}.head{padding:18px;margin-bottom:14px}'
-        '.row{display:grid;grid-template-columns:24px 1fr 120px;gap:10px;padding:9px 14px;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer}'
-        '.row.done .name{text-decoration:line-through;color:#94a3b8}input[type=search]{padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;width:260px}</style></head><body>'
-        f'<div class="head"><h2>Чек-лист программ ({html.escape(host)} · {html.escape(created)})</h2>'
-        f'<input id="q" type="search" placeholder="Поиск программы..."> <span id="st">0 / {len(apps)}</span></div>'
+        '<!doctype html><html lang="ru" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Мои программы — Ковчег 3.0</title>'
+        '<style>:root{--bg:#ffffff;--el:#f2f2f2;--ink:#050505;--txt:#171717;--mut:#696969;--bd:#c9c9c9}[data-theme="dark"]{--bg:#050505;--el:#0a110b;--ink:#00ff41;--txt:#e5f5e9;--mut:#6b9e78;--bd:#1a3d24}'
+        '*{box-sizing:border-box}body{font-family:ui-monospace,"SFMono-Regular",Menlo,Monaco,Consolas,monospace;background:var(--bg);color:var(--txt);max-width:900px;margin:28px auto;padding:0 16px;'
+        'background-image:linear-gradient(to right,color-mix(in srgb,var(--ink) 6%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--ink) 6%,transparent) 1px,transparent 1px);background-size:32px 32px}'
+        '.head,.list{background:var(--bg);border:1px solid var(--ink)}.head{padding:18px;margin-bottom:14px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}'
+        'h2{margin:0;font-size:16px;text-transform:uppercase;letter-spacing:-0.02em;color:var(--ink)}.btn{border:1px solid var(--ink);background:var(--bg);color:var(--ink);padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}'
+        '.btn:hover{background:var(--ink);color:var(--bg)}.row{display:grid;grid-template-columns:24px 1fr 140px;gap:10px;padding:9px 14px;border-bottom:1px solid var(--bd);font-size:12px;cursor:pointer}'
+        '.row:hover{background:var(--el)}.row.done .name{text-decoration:line-through;color:var(--mut)}input[type=search]{padding:7px 10px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);font:inherit;font-size:12px;width:280px}</style></head><body>'
+        f'<div class="head"><div class="top"><h2>Чек-лист программ · {html.escape(host)} · {html.escape(created)}</h2><button class="btn" id="th" type="button">◑ Матрица</button></div>'
+        f'<input id="q" type="search" placeholder="Поиск программы..."> <span id="st" style="font-size:12px;color:var(--mut);margin-left:10px">0 / {len(apps)}</span></div>'
         f'<div class="list">{rows}</div><script>'
+        'var tk="kov_theme",rt=document.documentElement,tb=document.getElementById("th");function st(){var d=rt.getAttribute("data-theme")==="dark";tb.textContent=d?"◐ Светлая":"◑ Матрица";}'
+        'if(localStorage.getItem(tk)==="dark")rt.setAttribute("data-theme","dark");st();'
+        'tb.addEventListener("click",function(){var n=rt.getAttribute("data-theme")==="dark"?"light":"dark";rt.setAttribute("data-theme",n);localStorage.setItem(tk,n);st();});'
         'var k="kov_apps_' + html.escape(host) + '",s=JSON.parse(localStorage.getItem(k)||"{}"),bs=[].slice.call(document.querySelectorAll("input[type=checkbox]"));'
         'function u(){var d=0;bs.forEach(function(b){b.closest(".row").classList.toggle("done",b.checked);if(b.checked)d++;});document.getElementById("st").textContent="Отмечено: "+d+" из "+bs.length;}'
         'bs.forEach(function(b){b.checked=!!s[b.dataset.idx];b.addEventListener("change",function(){s[b.dataset.idx]=b.checked;localStorage.setItem(k,JSON.stringify(s));u();});});'
@@ -708,7 +714,7 @@ def main() -> None:
     bundle_dir = (Path.cwd() / f"{BUNDLE_NAME}_{timestamp}").resolve()
     bundle_dir.mkdir(parents=True, exist_ok=True)
     (bundle_dir / "manifest.json").write_text(
-        json.dumps({"schema_version": "1.1", "bundle_name": BUNDLE_NAME, "status": "in_progress"}, ensure_ascii=False),
+        json.dumps({"schema_version": "3.0.0", "bundle_name": BUNDLE_NAME, "status": "in_progress"}, ensure_ascii=False),
         encoding="utf-8",
     )
 
@@ -768,7 +774,7 @@ def main() -> None:
     snapshots = export_system_snapshots(bundle_dir) if INCLUDE_PACKAGES else []
 
     manifest = {
-        "schema_version": "1.1",
+        "schema_version": "3.0.0",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "hostname": socket.gethostname(),
         "source_os": f"{platform.system()} {platform.release()}",
@@ -1620,7 +1626,7 @@ fi`
 
 cat > "$BUNDLE_ROOT/manifest.json" <<EOF
 {
-  "schema_version": "1.1",
+  "schema_version": "3.0.0",
   "created_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "hostname": "$(hostname)",
   "source_os": "$(uname -s) $(uname -r)",
@@ -1699,7 +1705,7 @@ export function generateReadmeText(
   settings: BundleSettings
 ): string {
   const items = resolveSelectedItems(selectedIds, sourceOS);
-  return `КОВЧЕГ 2.0 — ОФФЛАЙН ПЕРЕЕЗД WINDOWS → LINUX И АРХИВ СТАРЫХ СИСТЕМ
+  return `КОВЧЕГ 3.0 — ОФФЛАЙН ПЕРЕЕЗД WINDOWS → LINUX И АРХИВ СТАРЫХ СИСТЕМ
 ==================================================================
 Утилита работает 100% оффлайн на вашем компьютере. Никаких серверов,
 облаков и сетевых запросов.
@@ -1721,7 +1727,7 @@ export function generateReadmeText(
 4. collect_migration.py                 — консольный сборщик на Python 3.
 5. collect_windows.ps1 / collect_unix.sh — нативные скрипты (работают даже без Python).
 6. restore_migration.py                 — автономный скрипт восстановления (кладётся в папку).
-7. migration_config.json                — сохранённый план переноса 2.0.
+7. migration_config.json                — сохранённый план переноса 3.0.
 
 ВАЖНО ПРИ ПЕРЕЕЗДЕ WINDOWS → LINUX:
 - Закладки и история браузеров извлекаются в универсальный HTML (импортируется в любой браузер Linux).

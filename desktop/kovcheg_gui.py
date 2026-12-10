@@ -53,7 +53,7 @@ except ImportError:
     scrolledtext = None
     ttk = None
 
-APP_VERSION = "2.0"
+APP_VERSION = "3.0.0"
 MAGIC_HEADER = b"KOVCHEG1"
 
 HEAVY_EXCLUDES = [
@@ -967,7 +967,7 @@ def export_human_apps_report(bundle_dir: Path) -> tuple[list[str], list[dict]]:
     os_label = f"{platform.system()} {platform.release()}"
 
     payload = {
-        "schema_version": "2.0",
+        "schema_version": APP_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "hostname": host,
         "source_os": os_label,
@@ -998,29 +998,40 @@ def export_human_apps_report(bundle_dir: Path) -> tuple[list[str], list[dict]]:
             f'<span class="name">{nm}</span><span class="meta">{vr}</span><span class="pub">{pb}</span></label>'
         )
     html_doc = f"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><title>Мои программы — {html.escape(host)}</title>
+<html lang="ru" data-theme="light"><head><meta charset="utf-8"><title>Мои программы — {html.escape(host)}</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #0f172a; max-width: 920px; margin: 32px auto; padding: 0 16px; }}
-  .head {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 16px; }}
-  h1 {{ margin: 0 0 6px; font-size: 20px; }}
-  .sub {{ color: #475569; font-size: 13px; margin: 0 0 14px; }}
-  .bar {{ display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }}
-  input[type=search] {{ flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }}
-  .stat {{ font-size: 13px; font-weight: 600; color: #2563eb; }}
-  .list {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }}
-  .row {{ display: grid; grid-template-columns: 24px 1fr 120px 200px; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #f1f5f9; cursor: pointer; font-size: 13px; }}
-  .row:hover {{ background: #f8fafc; }}
-  .row.done .name {{ text-decoration: line-through; color: #94a3b8; }}
-  .meta {{ font-family: monospace; color: #475569; font-size: 12px; text-align: right; }}
-  .pub {{ color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  :root,[data-theme="light"]{{--bg:#ffffff;--elev:#f2f2f2;--ink:#050505;--body:#171717;--muted:#696969;--soft:#c9c9c9;}}
+  [data-theme="dark"]{{--bg:#050505;--elev:#0a110b;--ink:#00ff41;--body:#e5f5e9;--muted:#6b9e78;--soft:#1a3d24;}}
+  *{{box-sizing:border-box;border-radius:0;box-shadow:none;}}
+  body{{font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;background:var(--bg);background-image:linear-gradient(to right,color-mix(in srgb,var(--ink) 6%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--ink) 6%,transparent) 1px,transparent 1px);background-size:32px 32px;color:var(--body);max-width:960px;margin:28px auto;padding:0 16px;letter-spacing:-.02em;}}
+  .head{{background:var(--bg);border:1px solid var(--ink);padding:20px;margin-bottom:16px;}}
+  .top{{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;}}
+  h1{{margin:0;font-size:20px;color:var(--ink);font-weight:800;letter-spacing:-.05em;}}
+  .tbtn{{border:1px solid var(--ink);background:var(--bg);color:var(--ink);padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}}
+  .tbtn:hover{{background:var(--ink);color:var(--bg);}}
+  .sub{{color:var(--muted);font-size:12px;margin:0 0 14px;}}
+  .bar{{display:flex;gap:12px;align-items:center;flex-wrap:wrap;}}
+  input[type=search]{{flex:1;min-width:220px;padding:8px 12px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);font:inherit;font-size:13px;}}
+  .stat{{font-size:12px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;}}
+  .list{{background:var(--bg);border:1px solid var(--ink);}}
+  .row{{display:grid;grid-template-columns:24px 1fr 120px 200px;gap:10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--soft);cursor:pointer;font-size:12px;}}
+  .row:hover{{background:var(--elev);}}
+  .row.done .name{{text-decoration:line-through;color:var(--muted);}}
+  .name{{font-weight:700;color:var(--ink);}}
+  .meta{{color:var(--muted);font-size:11px;text-align:right;font-variant-numeric:tabular-nums;}}
+  .pub{{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}
 </style></head><body>
 <div class="head">
-  <h1>Чек-лист программ ({html.escape(host)})</h1>
-  <p class="sub">Собрано: {html.escape(created_at)} · ОС: {html.escape(os_label)} · 100% оффлайн (отметки сохраняются в браузере)</p>
+  <div class="top"><h1>Чек-лист программ · {html.escape(host)}</h1><button class="tbtn" id="th">◑ Матрица</button></div>
+  <p class="sub">Собрано: {html.escape(created_at)} · ОС: {html.escape(os_label)} · Ковчег {APP_VERSION} · 100% оффлайн</p>
   <div class="bar"><input id="q" type="search" placeholder="Поиск программы..."><span class="stat" id="stat">Отмечено: 0 из {len(apps)}</span></div>
 </div>
 <div class="list">{''.join(rows_html)}</div>
 <script>
+const root=document.documentElement,tbtn=document.getElementById('th');
+function syncTheme(){{tbtn.textContent=root.dataset.theme==='dark'?'◐ Светлая':'◑ Матрица';}}
+root.dataset.theme=localStorage.getItem('kovcheg_html_theme')||'light';syncTheme();
+tbtn.addEventListener('click',()=>{{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';localStorage.setItem('kovcheg_html_theme',root.dataset.theme);syncTheme();}});
 const key='kovcheg_apps_{html.escape(host)}_{len(apps)}',saved=JSON.parse(localStorage.getItem(key)||'{{}}'),boxes=[...document.querySelectorAll('input[type=checkbox]')];
 function upd(){{let d=0;boxes.forEach(b=>{{b.closest('.row').classList.toggle('done',b.checked);if(b.checked)d++;}});document.getElementById('stat').textContent='Отмечено: '+d+' из '+boxes.length;}}
 boxes.forEach(b=>{{b.checked=!!saved[b.dataset.idx];b.addEventListener('change',()=>{{saved[b.dataset.idx]=b.checked;localStorage.setItem(key,JSON.stringify(saved));upd();}});}});
@@ -1170,7 +1181,7 @@ def export_browser_treasures(bundle_dir: Path) -> list[str]:
         parts = [
             "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
             '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
-            "<TITLE>Все закладки (Ковчег 2.0)</TITLE>",
+            f"<TITLE>Все закладки (Ковчег {APP_VERSION})</TITLE>",
             "<H1>Закладки из всех браузеров (импортируйте в любой браузер на Linux/Windows/macOS)</H1>",
             "<DL><p>",
         ]
@@ -1198,17 +1209,27 @@ def export_browser_treasures(bundle_dir: Path) -> list[str]:
             f'<span class="b">{html.escape(r["browser"])} · {r["visits"]} визитов</span></a>'
             for r in dedup_hist[:500]
         )
-        hist_html = f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Частые сайты и история (Ковчег 2.0)</title>
-<style>body{{font-family:system-ui,sans-serif;background:#f4f6f9;color:#0f172a;max-width:960px;margin:28px auto;padding:0 16px}}
-.card{{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:14px}}
-input{{width:100%;max-width:380px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}}
-.r{{display:block;padding:10px 14px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}}
-.r:hover{{background:#f8fafc}}.t{{display:block;font-weight:600;font-size:13px}}.u{{display:block;font-family:monospace;font-size:11px;color:#2563eb;word-break:break-all}}
-.b{{display:block;font-size:11px;color:#64748b;margin-top:2px}}</style></head><body>
-<div class="card"><h2 style="margin:0 0 8px">Топ посещаемых сайтов со старого ПК ({len(dedup_hist[:500])})</h2>
+        hist_html = f"""<!doctype html><html lang="ru" data-theme="light"><head><meta charset="utf-8"><title>Частые сайты и история (Ковчег {APP_VERSION})</title>
+<style>:root,[data-theme="light"]{{--bg:#ffffff;--elev:#f2f2f2;--ink:#050505;--body:#171717;--muted:#696969;--soft:#c9c9c9;}}
+[data-theme="dark"]{{--bg:#050505;--elev:#0a110b;--ink:#00ff41;--body:#e5f5e9;--muted:#6b9e78;--soft:#1a3d24;}}
+*{{box-sizing:border-box;border-radius:0;}}
+body{{font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;background:var(--bg);background-image:linear-gradient(to right,color-mix(in srgb,var(--ink) 6%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--ink) 6%,transparent) 1px,transparent 1px);background-size:32px 32px;color:var(--body);max-width:960px;margin:28px auto;padding:0 16px;letter-spacing:-.02em;}}
+.card{{background:var(--bg);border:1px solid var(--ink);padding:18px;margin-bottom:14px;}}
+.top{{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;}}
+.tbtn{{border:1px solid var(--ink);background:var(--bg);color:var(--ink);padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}}
+.tbtn:hover{{background:var(--ink);color:var(--bg);}}
+input{{width:100%;max-width:420px;padding:8px 12px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);font:inherit;font-size:13px;}}
+.r{{display:block;padding:10px 14px;border-bottom:1px solid var(--soft);text-decoration:none;color:inherit;}}
+.r:hover{{background:var(--ink);color:var(--bg);}}.r:hover *{{color:var(--bg);}}
+.t{{display:block;font-weight:700;font-size:13px;color:var(--ink);}}.u{{display:block;font-size:11px;color:var(--muted);word-break:break-all;margin-top:2px;}}
+.b{{display:block;font-size:11px;color:var(--muted);margin-top:2px;}}</style></head><body>
+<div class="card"><div class="top"><h2 style="margin:0;font-size:18px;color:var(--ink)">Топ посещаемых сайтов ({len(dedup_hist[:500])})</h2><button class="tbtn" id="th">◑ Матрица</button></div>
 <input id="q" type="search" placeholder="Найти сайт, нейросеть или сервис..."></div>
-<div class="card" style="padding:0;overflow:hidden">{rows_markup}</div>
-<script>document.getElementById('q').addEventListener('input',e=>{{const v=e.target.value.trim().toLowerCase();document.querySelectorAll('.r').forEach(r=>r.style.display=!v||r.dataset.s.includes(v)?'block':'none');}});</script></body></html>"""
+<div class="card" style="padding:0">{rows_markup}</div>
+<script>const root=document.documentElement,tbtn=document.getElementById('th');function syncTheme(){{tbtn.textContent=root.dataset.theme==='dark'?'◐ Светлая':'◑ Матрица';}}
+root.dataset.theme=localStorage.getItem('kovcheg_html_theme')||'light';syncTheme();
+tbtn.addEventListener('click',()=>{{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';localStorage.setItem('kovcheg_html_theme',root.dataset.theme);syncTheme();}});
+document.getElementById('q').addEventListener('input',e=>{{const v=e.target.value.trim().toLowerCase();document.querySelectorAll('.r').forEach(r=>r.style.display=!v||r.dataset.s.includes(v)?'block':'none');}});</script></body></html>"""
         (out_dir / "ИСТОРИЯ_И_САЙТЫ.html").write_text(hist_html, encoding="utf-8")
         exported.append("02_Browsers/ИСТОРИЯ_И_САЙТЫ.html")
 
@@ -1643,32 +1664,45 @@ def export_time_capsule_portal(
     )
 
     doc = f"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><title>Архив прошлой жизни — {host}</title>
+<html lang="ru" data-theme="light"><head><meta charset="utf-8"><title>Архив прошлой жизни — {host}</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #0f172a; max-width: 1080px; margin: 28px auto; padding: 0 18px 48px; }}
-  .hero {{ background: #0f172a; color: #f8fafc; border-radius: 14px; padding: 24px 28px; margin-bottom: 18px; }}
-  .hero h1 {{ margin: 0 0 6px; font-size: 24px; }}
-  .hero p {{ margin: 0; color: #94a3b8; font-size: 13px; }}
-  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }}
-  .kpi {{ background: #1e293b; border-radius: 10px; padding: 12px 14px; }}
-  .kpi .l {{ font-size: 11px; color: #94a3b8; }} .kpi .v {{ font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }}
-  .qgrid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }}
-  .qcard {{ display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; text-decoration: none; color: inherit; }}
-  .qcard:hover {{ border-color: #2563eb; background: #f8fafc; }}
-  .qt {{ font-weight: 600; font-size: 14px; color: #0f172a; }} .qd {{ font-size: 12px; color: #64748b; margin-top: 4px; }}
-  .card {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin-bottom: 18px; }}
-  .card h2 {{ margin: 0 0 12px; font-size: 16px; }}
-  input[type=search] {{ width: 100%; max-width: 420px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
-  th, td {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid #f1f5f9; }}
-  th {{ color: #64748b; font-weight: 600; font-size: 12px; background: #f8fafc; }}
-  .mono {{ font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #2563eb; text-decoration: none; }}
-  .sub {{ font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #64748b; }}
+  :root,[data-theme="light"] {{ --bg: #ffffff; --elev: #f2f2f2; --ink: #050505; --body: #171717; --muted: #696969; --soft: #c9c9c9; }}
+  [data-theme="dark"] {{ --bg: #050505; --elev: #0a110b; --ink: #00ff41; --body: #e5f5e9; --muted: #6b9e78; --soft: #1a3d24; }}
+  * {{ box-sizing: border-box; border-radius: 0; box-shadow: none; }}
+  body {{ font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace; background: var(--bg); background-image: linear-gradient(to right, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px); background-size: 32px 32px; color: var(--body); max-width: 1120px; margin: 28px auto; padding: 0 18px 48px; letter-spacing: -.02em; }}
+  .hero {{ background: var(--bg); border: 1px solid var(--ink); margin-bottom: 18px; }}
+  .hero-bar {{ display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--ink); color: var(--bg); font-size: 11px; font-weight: 700; }}
+  .hero-body {{ padding: 22px 24px; }}
+  .hero h1 {{ margin: 0 0 6px; font-size: 26px; font-weight: 800; color: var(--ink); letter-spacing: -.06em; }}
+  .hero p {{ margin: 0; color: var(--muted); font-size: 12px; }}
+  .tbtn {{ border: 1px solid var(--bg); background: transparent; color: var(--bg); padding: 4px 10px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }}
+  .tbtn:hover {{ background: var(--bg); color: var(--ink); }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); border-top: 1px solid var(--ink); }}
+  .kpi {{ padding: 14px 18px; border-right: 1px solid var(--ink); }}
+  .kpi:last-child {{ border-right: 0; }}
+  .kpi .l {{ font-size: 11px; color: var(--muted); }} .kpi .v {{ font-size: 22px; font-weight: 800; color: var(--ink); margin-top: 3px; font-variant-numeric: tabular-nums; }}
+  .qgrid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); border-top: 1px solid var(--ink); border-left: 1px solid var(--ink); margin-bottom: 18px; }}
+  .qcard {{ display: block; background: var(--bg); border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 14px 16px; text-decoration: none; color: inherit; }}
+  .qcard:hover {{ background: var(--ink); color: var(--bg); }}
+  .qcard:hover * {{ color: var(--bg); }}
+  .qt {{ font-weight: 700; font-size: 13px; color: var(--ink); }} .qd {{ font-size: 11px; color: var(--muted); margin-top: 4px; }}
+  .card {{ background: var(--bg); border: 1px solid var(--ink); padding: 18px; margin-bottom: 18px; }}
+  .card h2 {{ margin: 0 0 12px; font-size: 15px; font-weight: 800; color: var(--ink); letter-spacing: -.03em; }}
+  input[type=search] {{ width: 100%; max-width: 440px; padding: 9px 12px; border: 1px solid var(--ink); background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; margin-bottom: 12px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
+  th, td {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--soft); }}
+  th {{ color: var(--muted); font-weight: 700; font-size: 11px; border-bottom: 1px solid var(--ink); background: var(--elev); }}
+  tbody tr:hover {{ background: var(--elev); }}
+  .mono {{ font-size: 12px; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }}
+  .sub {{ font-size: 11px; color: var(--muted); }}
   .num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
 </style></head><body>
 <div class="hero">
-  <h1>Ковчег 2.0 — Архив системы {host}</h1>
-  <p>ОС: {src_os} · Снято: {created} · 100% локальная капсула времени (работает без интернета)</p>
+  <div class="hero-bar"><span>КОВЧЕГ {APP_VERSION} · ЛОКАЛЬНАЯ КАПСУЛА ВРЕМЕНИ</span><button class="tbtn" id="th">◑ Матрица</button></div>
+  <div class="hero-body">
+    <h1>Архив системы {host}</h1>
+    <p>ОС: {src_os} · Снято: {created} · 100% оффлайн (работает без интернета)</p>
+  </div>
   <div class="kpis">
     <div class="kpi"><div class="l">Скопировано файлов</div><div class="v">{total_files:,}</div></div>
     <div class="kpi"><div class="l">Общий объём</div><div class="v">{total_size}</div></div>
@@ -1676,7 +1710,7 @@ def export_time_capsule_portal(
     <div class="kpi"><div class="l">Найдено проектов</div><div class="v">{len(projects)}</div></div>
   </div>
 </div>
-<div class="qgrid">{''.join(quick_links)}</div>
+{f'<div class="qgrid">{"".join(quick_links)}</div>' if quick_links else ''}
 {proj_section}
 <div class="card">
   <h2>Содержимое архива ({len(entries_rows)} разделов)</h2>
@@ -1685,6 +1719,16 @@ def export_time_capsule_portal(
   <tbody>{''.join(entries_rows)}</tbody></table>
 </div>
 <script>
+const root = document.documentElement;
+const tbtn = document.getElementById('th');
+function syncTheme() {{ tbtn.textContent = root.dataset.theme === 'dark' ? '◐ Светлая' : '◑ Матрица'; }}
+root.dataset.theme = localStorage.getItem('kovcheg_html_theme') || 'light';
+syncTheme();
+tbtn.addEventListener('click', () => {{
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('kovcheg_html_theme', root.dataset.theme);
+  syncTheme();
+}});
 document.getElementById('q').addEventListener('input', e => {{
   const v = e.target.value.trim().toLowerCase();
   document.querySelectorAll('tbody tr').forEach(tr => {{ tr.style.display = !v || (tr.dataset.s||'').includes(v) ? '' : 'none'; }});
@@ -1791,12 +1835,18 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         if self.sys_key not in ("windows", "darwin", "linux"):
             self.sys_key = "linux"
 
+        self.theme_pref_file = Path.home() / ".kovcheg_theme"
+        self.theme_mode = self._load_theme_pref()
+        self.current_page = "collect"
+        self._scroll_canvases: list[tk.Canvas] = []
+        self._log_boxes: list[scrolledtext.ScrolledText] = []
+
         title_prefix = f"Ковчег {APP_VERSION} (Classic)" if self.classic else f"Ковчег {APP_VERSION}"
         self.title(f"{title_prefix} — Архив и оффлайн перенос ({platform.system()})")
         self.geometry("940x720" if self.classic else "1140x780")
         self.minsize(820, 620)
         if not self.classic:
-            self.configure(bg="#f4f6f9")
+            self.configure(bg=self._palette()["bg"])
             self._set_app_icon()
 
         self.active_catalog = [item for item in CATALOG if self.sys_key in item["paths"]]
@@ -1804,6 +1854,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             item["id"]: expand_src(item["paths"][self.sys_key]).exists() for item in self.active_catalog
         }
         self.custom_entries: list[dict] = []
+        self.extra_project_roots: list[str] = []
         self.discovered_projects: list[dict] = []
         self.project_vars: dict[str, tk.BooleanVar] = {}
         self.item_vars: dict[str, tk.BooleanVar] = {}
@@ -1819,6 +1870,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         self.only_found_var = tk.BooleanVar(value=False)
         self.search_var = tk.StringVar(value="")
         self.active_cat = "all"
+        self.proj_status_var = tk.StringVar(value="Проектов выбрано: 0")
 
         self.restore_source_var = tk.StringVar(value="")
         self.restore_dry_var = tk.BooleanVar(value=True)
@@ -1834,15 +1886,77 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         else:
             self._build_classic_ui()
 
+    def _load_theme_pref(self) -> str:
+        try:
+            saved = self.theme_pref_file.read_text(encoding="utf-8").strip().lower()
+            if saved in ("light", "dark"):
+                return saved
+        except OSError:
+            pass
+        return "light"
+
+    def _save_theme_pref(self) -> None:
+        try:
+            self.theme_pref_file.write_text(self.theme_mode, encoding="utf-8")
+        except OSError:
+            pass
+
+    def _palette(self) -> dict[str, str]:
+        if self.theme_mode == "dark":
+            return {
+                "bg": "#050505",
+                "elev": "#0a110b",
+                "ink": "#00ff41",
+                "body": "#e5f5e9",
+                "muted": "#6b9e78",
+                "soft": "#1a3d24",
+                "accent_bg": "#00ff41",
+                "accent_fg": "#050505",
+                "accent_hover": "#39ff6d",
+                "rail_bg": "#050505",
+                "rail_fg": "#00ff41",
+                "rail_body": "#e5f5e9",
+                "rail_muted": "#6b9e78",
+                "rail_border": "#00ff41",
+                "rail_nav_fg": "#9adba9",
+                "rail_nav_hover": "#0d1f12",
+                "log_bg": "#050505",
+                "log_fg": "#00ff41",
+                "icon_fg": "#00ff41",
+            }
+        return {
+            "bg": "#ffffff",
+            "elev": "#f2f2f2",
+            "ink": "#050505",
+            "body": "#171717",
+            "muted": "#696969",
+            "soft": "#c9c9c9",
+            "accent_bg": "#050505",
+            "accent_fg": "#ffffff",
+            "accent_hover": "#252525",
+            "rail_bg": "#050505",
+            "rail_fg": "#ffffff",
+            "rail_body": "#e8e8e8",
+            "rail_muted": "#8e8e8e",
+            "rail_border": "#3a3a3a",
+            "rail_nav_fg": "#cccccc",
+            "rail_nav_hover": "#141414",
+            "log_bg": "#050505",
+            "log_fg": "#e8e8e8",
+            "icon_fg": "#ffffff",
+        }
+
     def _set_app_icon(self) -> None:
         try:
+            fg = self._palette()["icon_fg"]
             icon = tk.PhotoImage(width=32, height=32)
-            icon.put("#1d4ed8", to=(2, 2, 30, 30))
-            icon.put("#1e40af", to=(0, 0, 32, 2))
-            icon.put("#ffffff", to=(14, 7, 18, 11))
-            icon.put("#ffffff", to=(10, 11, 22, 15))
-            icon.put("#ffffff", to=(8, 15, 24, 24))
-            icon.put("#1d4ed8", to=(11, 17, 21, 24))
+            icon.put("#050505", to=(0, 0, 32, 32))
+            icon.put(fg, to=(2, 2, 30, 3))
+            icon.put(fg, to=(2, 29, 30, 30))
+            icon.put(fg, to=(14, 7, 18, 11))
+            icon.put(fg, to=(10, 11, 22, 15))
+            icon.put(fg, to=(8, 15, 24, 24))
+            icon.put("#050505", to=(11, 17, 21, 24))
             self.iconphoto(True, icon)
             self._icon_ref = icon
         except Exception:
@@ -1854,89 +1968,175 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             style.theme_use("clam")
         except Exception:
             pass
-        ui_font = ("Segoe UI", 9) if self.sys_key == "windows" else ("SF Pro Text", 12) if self.sys_key == "darwin" else ("DejaVu Sans", 9)
+        ui_font = ("Consolas", 9) if self.sys_key == "windows" else ("Menlo", 11) if self.sys_key == "darwin" else ("DejaVu Sans Mono", 9)
         bold_font = (ui_font[0], ui_font[1], "bold")
         self._ui_font = ui_font
         self._bold_font = bold_font
-        style.configure(".", font=ui_font, background="#f4f6f9", foreground="#0f172a")
-        style.configure("TFrame", background="#f4f6f9")
-        style.configure("Card.TFrame", background="#ffffff")
-        style.configure("TLabelframe", background="#ffffff", bordercolor="#dbe2ea", relief="solid", borderwidth=1)
-        style.configure("TLabelframe.Label", background="#ffffff", foreground="#1e293b", font=bold_font)
-        style.configure("Card.TLabel", background="#ffffff", foreground="#1e293b")
-        style.configure("Muted.TLabel", background="#ffffff", foreground="#64748b")
-        style.configure("Found.TLabel", background="#ffffff", foreground="#15803d", font=bold_font)
-        style.configure("Card.TCheckbutton", background="#ffffff", foreground="#0f172a")
-        style.map("Card.TCheckbutton", background=[("active", "#f8fafc")])
-        style.configure("TButton", background="#e2e8f0", foreground="#0f172a", padding=(10, 5), borderwidth=1, bordercolor="#cbd5e1")
-        style.map("TButton", background=[("active", "#cbd5e1")])
-        style.configure("Accent.TButton", background="#2563eb", foreground="#ffffff", font=bold_font, padding=(16, 8), borderwidth=0)
-        style.map("Accent.TButton", background=[("active", "#1d4ed8"), ("disabled", "#93c5fd")])
-        style.configure("Preset.TButton", background="#eff6ff", foreground="#1d4ed8", padding=(10, 5), bordercolor="#bfdbfe")
-        style.map("Preset.TButton", background=[("active", "#dbeafe")])
-        style.configure("CatActive.TButton", background="#0f172a", foreground="#ffffff", padding=(9, 4), borderwidth=0)
-        style.configure("Cat.TButton", background="#f1f5f9", foreground="#475569", padding=(9, 4), borderwidth=0)
-        style.map("Cat.TButton", background=[("active", "#e2e8f0")])
-        style.configure("TEntry", fieldbackground="#ffffff", bordercolor="#cbd5e1", padding=5)
-        style.configure("Horizontal.TProgressbar", troughcolor="#e2e8f0", background="#16a34a", thickness=14, borderwidth=0)
+        p = self._palette()
+        style.configure(".", font=ui_font, background=p["bg"], foreground=p["body"])
+        style.configure("TFrame", background=p["bg"])
+        style.configure("Card.TFrame", background=p["bg"])
+        style.configure("TLabelframe", background=p["bg"], bordercolor=p["ink"], relief="solid", borderwidth=1)
+        style.configure("TLabelframe.Label", background=p["bg"], foreground=p["ink"], font=bold_font)
+        style.configure("Card.TLabel", background=p["bg"], foreground=p["body"])
+        style.configure("Muted.TLabel", background=p["bg"], foreground=p["muted"])
+        style.configure("Found.TLabel", background=p["bg"], foreground=p["ink"], font=bold_font)
+        style.configure("Card.TCheckbutton", background=p["bg"], foreground=p["ink"], indicatorcolor=p["bg"])
+        style.map("Card.TCheckbutton", background=[("active", p["elev"])], indicatorcolor=[("selected", p["ink"])])
+        style.configure("TButton", background=p["bg"], foreground=p["ink"], padding=(10, 5), borderwidth=1, bordercolor=p["ink"], relief="solid")
+        style.map("TButton", background=[("active", p["accent_bg"])], foreground=[("active", p["accent_fg"])])
+        style.configure("Accent.TButton", background=p["accent_bg"], foreground=p["accent_fg"], font=bold_font, padding=(16, 8), borderwidth=1, bordercolor=p["ink"], relief="solid")
+        style.map("Accent.TButton", background=[("active", p["accent_hover"]), ("disabled", p["muted"])], foreground=[("active", p["accent_fg"])])
+        style.configure("Preset.TButton", background=p["elev"], foreground=p["ink"], font=bold_font, padding=(10, 5), borderwidth=1, bordercolor=p["ink"], relief="solid")
+        style.map("Preset.TButton", background=[("active", p["accent_bg"])], foreground=[("active", p["accent_fg"])])
+        style.configure("CatActive.TButton", background=p["accent_bg"], foreground=p["accent_fg"], font=bold_font, padding=(9, 4), borderwidth=1, bordercolor=p["ink"], relief="solid")
+        style.configure("Cat.TButton", background=p["bg"], foreground=p["body"], padding=(9, 4), borderwidth=1, bordercolor=p["soft"], relief="solid")
+        style.map("Cat.TButton", background=[("active", p["accent_bg"])], foreground=[("active", p["accent_fg"])])
+        style.configure("TEntry", fieldbackground=p["bg"], foreground=p["ink"], insertcolor=p["ink"], bordercolor=p["ink"], lightcolor=p["ink"], darkcolor=p["ink"], padding=5)
+        style.configure("Horizontal.TProgressbar", troughcolor=p["elev"], background=p["accent_bg"], thickness=14, borderwidth=1, bordercolor=p["ink"])
+        style.configure("Vertical.TScrollbar", background=p["elev"], troughcolor=p["bg"], bordercolor=p["soft"], arrowcolor=p["ink"])
+
+    def _toggle_theme(self) -> None:
+        self.theme_mode = "light" if self.theme_mode == "dark" else "dark"
+        self._save_theme_pref()
+        self._apply_modern_theme()
+
+    def _apply_modern_theme(self) -> None:
+        p = self._palette()
+        self._setup_styles()
+        self._set_app_icon()
+        self.configure(bg=p["bg"])
+        self._shell.configure(bg=p["bg"])
+        self._content.configure(bg=p["bg"])
+        self._rail.configure(bg=p["rail_bg"])
+        self._rail_edge.configure(bg=p["rail_border"])
+        self._rail_brand.configure(bg=p["rail_bg"])
+        self._rail_sep.configure(bg=p["rail_border"])
+        self._rail_info.configure(bg=p["rail_bg"], highlightbackground=p["rail_border"])
+        for lbl in self._rail_title_labels:
+            lbl.configure(bg=p["rail_bg"], fg=p["rail_fg"])
+        for lbl in self._rail_body_labels:
+            lbl.configure(bg=p["rail_bg"], fg=p["rail_body"])
+        for lbl in self._rail_muted_labels:
+            lbl.configure(bg=p["rail_bg"], fg=p["rail_muted"])
+        self.theme_btn.configure(
+            text="◐ Тема: Светлая" if self.theme_mode == "dark" else "◑ Тема: Матрица",
+            bg=p["rail_bg"],
+            fg=p["rail_fg"],
+            activebackground=p["accent_bg"],
+            activeforeground=p["accent_fg"],
+            highlightbackground=p["rail_border"],
+        )
+        for frame in self.pages.values():
+            frame.configure(bg=p["bg"])
+        for cv in self._scroll_canvases:
+            cv.configure(bg=p["bg"])
+        for lb in self._log_boxes:
+            lb.configure(bg=p["log_bg"], fg=p["log_fg"], insertbackground=p["log_fg"])
+        self._switch_page(self.current_page)
 
     def _build_modern_ui(self) -> None:
         self._card_frame_style = "Card.TFrame"
         self._card_check_style = "Card.TCheckbutton"
         self._muted_label_style = "Muted.TLabel"
         mono_font = ("Consolas", 9) if self.sys_key == "windows" else ("Menlo", 11) if self.sys_key == "darwin" else ("DejaVu Sans Mono", 9)
+        p = self._palette()
 
-        shell = tk.Frame(self, bg="#f4f6f9")
+        shell = tk.Frame(self, bg=p["bg"])
         shell.pack(fill="both", expand=True)
+        self._shell = shell
 
-        # --- LEFT SIDEBAR RAIL ---
-        rail = tk.Frame(shell, bg="#0f172a", width=224)
+        # --- LEFT SIDEBAR RAIL (Light Monochrome / Dark Matrix Green) ---
+        rail = tk.Frame(shell, bg=p["rail_bg"], width=232)
         rail.pack(side="left", fill="y")
         rail.pack_propagate(False)
+        self._rail = rail
 
-        brand = tk.Frame(rail, bg="#0f172a")
-        brand.pack(fill="x", padx=18, pady=(20, 16))
-        tk.Label(brand, text=f"Ковчег {APP_VERSION}", bg="#0f172a", fg="#ffffff", font=(self._ui_font[0], 14, "bold")).pack(anchor="w")
-        tk.Label(brand, text=f"Оффлайн архив · {platform.system()}", bg="#0f172a", fg="#94a3b8", font=(self._ui_font[0], 8)).pack(anchor="w", pady=(2, 0))
+        rail_edge = tk.Frame(shell, bg=p["rail_border"], width=1)
+        rail_edge.pack(side="left", fill="y")
+        self._rail_edge = rail_edge
+
+        brand = tk.Frame(rail, bg=p["rail_bg"])
+        brand.pack(fill="x", padx=18, pady=(20, 14))
+        self._rail_brand = brand
+        lbl_brand = tk.Label(brand, text=f"КОВЧЕГ {APP_VERSION}", bg=p["rail_bg"], fg=p["rail_fg"], font=(self._ui_font[0], 13, "bold"))
+        lbl_brand.pack(anchor="w")
+        lbl_os = tk.Label(brand, text=f"LOCAL SYSTEM · {platform.system().upper()}", bg=p["rail_bg"], fg=p["rail_muted"], font=(self._ui_font[0], 8))
+        lbl_os.pack(anchor="w", pady=(3, 0))
+        rail_sep = tk.Frame(rail, bg=p["rail_border"], height=1)
+        rail_sep.pack(fill="x", padx=14, pady=(0, 12))
+        self._rail_sep = rail_sep
 
         self.nav_buttons: dict[str, tk.Button] = {}
         self.pages: dict[str, tk.Frame] = {}
 
         nav_items = [
-            ("collect", "1. Сбор и Архив"),
-            ("projects", "2. Радар проектов"),
-            ("restore", "3. Восстановление"),
-            ("vault", "4. Сверка и Хранилище"),
+            ("collect", "01. Сбор и Архив"),
+            ("projects", "02. Радар проектов"),
+            ("restore", "03. Восстановление"),
+            ("vault", "04. Сверка и Хранилище"),
         ]
         for pid, label in nav_items:
             btn = tk.Button(
                 rail,
                 text=label,
                 anchor="w",
-                padx=18,
-                pady=11,
-                bd=0,
+                padx=14,
+                pady=10,
+                bd=1,
+                relief="solid",
                 highlightthickness=0,
                 cursor="hand2",
                 font=(self._ui_font[0], 9, "bold"),
-                command=lambda p=pid: self._switch_page(p),
+                command=lambda p_id=pid: self._switch_page(p_id),
             )
-            btn.pack(fill="x", padx=10, pady=2)
+            btn.pack(fill="x", padx=14, pady=3)
             self.nav_buttons[pid] = btn
 
         found_count = sum(1 for v in self.exists_cache.values() if v)
-        info_card = tk.Frame(rail, bg="#1e293b", padx=12, pady=12)
-        info_card.pack(side="bottom", fill="x", padx=12, pady=14)
-        tk.Label(info_card, text="Статус системы", bg="#1e293b", fg="#94a3b8", font=(self._ui_font[0], 8, "bold")).pack(anchor="w")
-        tk.Label(info_card, text=f"Найдено на ПК: {found_count} из {len(self.active_catalog)}", bg="#1e293b", fg="#f8fafc", font=(self._ui_font[0], 9)).pack(anchor="w", pady=(4, 2))
-        tk.Label(info_card, text="Только копирование.\nИсходные файлы не удаляются.\n100% без интернета.", bg="#1e293b", fg="#cbd5e1", justify="left", font=(self._ui_font[0], 8)).pack(anchor="w")
+        info_card = tk.Frame(rail, bg=p["rail_bg"], highlightbackground=p["rail_border"], highlightthickness=1, padx=12, pady=12)
+        info_card.pack(side="bottom", fill="x", padx=14, pady=(6, 14))
+        self._rail_info = info_card
+        lbl_st_hdr = tk.Label(info_card, text="СТАТУС СИСТЕМЫ", bg=p["rail_bg"], fg=p["rail_muted"], font=(self._ui_font[0], 8, "bold"))
+        lbl_st_hdr.pack(anchor="w")
+        lbl_st_found = tk.Label(info_card, text=f"Найдено: {found_count} из {len(self.active_catalog)}", bg=p["rail_bg"], fg=p["rail_fg"], font=(self._ui_font[0], 9, "bold"))
+        lbl_st_found.pack(anchor="w", pady=(4, 2))
+        lbl_st_proj = tk.Label(info_card, textvariable=self.proj_status_var, bg=p["rail_bg"], fg=p["rail_body"], font=(self._ui_font[0], 8))
+        lbl_st_proj.pack(anchor="w", pady=(0, 4))
+        lbl_st_note = tk.Label(info_card, text="Только копирование.\nФайлы не удаляются.\n100% без интернета.", bg=p["rail_bg"], fg=p["rail_muted"], justify="left", font=(self._ui_font[0], 8))
+        lbl_st_note.pack(anchor="w")
+
+        self.theme_btn = tk.Button(
+            rail,
+            text="◐ Тема: Светлая" if self.theme_mode == "dark" else "◑ Тема: Матрица",
+            anchor="center",
+            padx=10,
+            pady=8,
+            bd=1,
+            relief="solid",
+            highlightthickness=1,
+            highlightbackground=p["rail_border"],
+            bg=p["rail_bg"],
+            fg=p["rail_fg"],
+            activebackground=p["accent_bg"],
+            activeforeground=p["accent_fg"],
+            cursor="hand2",
+            font=(self._ui_font[0], 9, "bold"),
+            command=self._toggle_theme,
+        )
+        self.theme_btn.pack(side="bottom", fill="x", padx=14, pady=(0, 6))
+
+        self._rail_title_labels = [lbl_brand, lbl_st_found]
+        self._rail_body_labels = [lbl_st_proj]
+        self._rail_muted_labels = [lbl_os, lbl_st_hdr, lbl_st_note]
 
         # --- MAIN CONTENT STACK ---
-        content = tk.Frame(shell, bg="#f4f6f9")
+        content = tk.Frame(shell, bg=p["bg"])
         content.pack(side="left", fill="both", expand=True, padx=16, pady=14)
+        self._content = content
 
         for pid, _ in nav_items:
-            frame = tk.Frame(content, bg="#f4f6f9")
+            frame = tk.Frame(content, bg=p["bg"])
             self.pages[pid] = frame
 
         # PAGE 1: COLLECT
@@ -1970,7 +2170,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         ttk.Entry(r3, textvariable=self.password_var, show="*", width=18).pack(side="left")
         ttk.Button(r3, text="+ Добавить свою папку", command=self._add_custom_folder).pack(side="right")
 
-        items_frame = ttk.LabelFrame(p_col, text="Что собрать (включая нейросети, браузеры, ключи, заметки)", padding=8)
+        items_frame = ttk.LabelFrame(p_col, text="Что собрать (нейросети, браузеры, ключи, заметки, проекты)", padding=8)
         items_frame.pack(fill="both", expand=True, pady=(0, 10))
 
         preset_bar = ttk.Frame(items_frame, style="Card.TFrame")
@@ -1996,11 +2196,12 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         s_entry = ttk.Entry(search_row, textvariable=self.search_var, width=28)
         s_entry.pack(side="left")
         self.search_var.trace_add("write", lambda *_: self._refresh_catalog_filter())
-        cb_found = ttk.Checkbutton(search_row, text="Показать только найденные на этом ПК", variable=self.only_found_var, style="Card.TCheckbutton", command=self._refresh_catalog_filter)
+        cb_found = ttk.Checkbutton(search_row, text="Только найденные на ПК", variable=self.only_found_var, style="Card.TCheckbutton", command=self._refresh_catalog_filter)
         cb_found.state(["!alternate"])
         cb_found.pack(side="left", padx=14)
 
-        canvas = tk.Canvas(items_frame, bg="#ffffff", highlightthickness=0)
+        canvas = tk.Canvas(items_frame, bg=p["bg"], highlightthickness=0)
+        self._scroll_canvases.append(canvas)
         scrollbar = ttk.Scrollbar(items_frame, orient="vertical", command=canvas.yview)
         self.list_inner = ttk.Frame(canvas, style="Card.TFrame")
         self.list_inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
@@ -2021,7 +2222,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             cb.state(["!alternate"])
             cb.pack(side="left", anchor="w")
             if exists_here:
-                ttk.Label(row, text="  [Найден]", style="Found.TLabel").pack(side="left", anchor="w")
+                ttk.Label(row, text="  [НАЙДЕН]", style="Found.TLabel").pack(side="left", anchor="w")
             ttk.Label(row, text=f"  {src_path}", style="Muted.TLabel").pack(side="left", anchor="w")
             self.item_row_widgets[item["id"]] = (item.get("category", "apps"), f"{item['name']} {src_path}".lower(), row)
 
@@ -2032,24 +2233,27 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         self.progress = ttk.Progressbar(actions_row, mode="determinate", style="Horizontal.TProgressbar")
         self.progress.pack(side="left", fill="x", expand=True, padx=(12, 0))
 
-        self.log_box = scrolledtext.ScrolledText(p_col, height=7, state="disabled", font=mono_font, bg="#0f172a", fg="#e2e8f0", relief="flat", padx=8, pady=6)
+        self.log_box = scrolledtext.ScrolledText(p_col, height=7, state="disabled", font=mono_font, bg=p["log_bg"], fg=p["log_fg"], insertbackground=p["log_fg"], relief="solid", bd=1, padx=8, pady=6)
         self.log_box.pack(fill="x")
+        self._log_boxes.append(self.log_box)
 
-        # PAGE 2: PROJECT RADAR
+        # PAGE 2: PROJECT RADAR (with dedicated Save & Confirm controls!)
         p_proj = self.pages["projects"]
         proj_top = ttk.LabelFrame(p_proj, text="Радар локальных проектов (Cursor, VS Code, Codex, диски C:/D: и ~/)", padding=10)
         proj_top.pack(fill="x", pady=(0, 10))
         pr_bar = ttk.Frame(proj_top, style="Card.TFrame")
         pr_bar.pack(fill="x")
-        self.scan_proj_btn = ttk.Button(pr_bar, text="Найти все мои проекты на этом ПК", style="Accent.TButton", command=self._start_project_scan)
+        self.scan_proj_btn = ttk.Button(pr_bar, text="Найти проекты на ПК", style="Accent.TButton", command=self._start_project_scan)
         self.scan_proj_btn.pack(side="left", padx=(0, 8))
-        ttk.Button(pr_bar, text="Выбрать все найденные", style="Preset.TButton", command=lambda: self._toggle_all_projects(True)).pack(side="left", padx=(0, 6))
+        ttk.Button(pr_bar, text="+ Папка для поиска...", command=self._add_project_scan_root).pack(side="left", padx=(0, 6))
+        ttk.Button(pr_bar, text="Выбрать все", style="Preset.TButton", command=lambda: self._toggle_all_projects(True)).pack(side="left", padx=(0, 6))
         ttk.Button(pr_bar, text="Снять все", command=lambda: self._toggle_all_projects(False)).pack(side="left")
-        ttk.Label(proj_top, text="Отмеченные проекты автоматически попадут в папку 09_Projects/ при нажатии «Собрать архив» (node_modules и .venv исключаются, .env сохраняются).", style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
+        ttk.Label(proj_top, text="Можно сохранить выбранные проекты сразу отдельной папкой прямо отсюда — или включить их в общий сбор на вкладке «01. Сбор и Архив».", style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
 
-        proj_list_frame = ttk.LabelFrame(p_proj, text="Найденные проекты и репозитории", padding=8)
-        proj_list_frame.pack(fill="both", expand=True)
-        p_canvas = tk.Canvas(proj_list_frame, bg="#ffffff", highlightthickness=0)
+        proj_list_frame = ttk.LabelFrame(p_proj, text="Найденные проекты и репозитории (node_modules пропускается, .env сохраняется)", padding=8)
+        proj_list_frame.pack(fill="both", expand=True, pady=(0, 10))
+        p_canvas = tk.Canvas(proj_list_frame, bg=p["bg"], highlightthickness=0)
+        self._scroll_canvases.append(p_canvas)
         p_scroll = ttk.Scrollbar(proj_list_frame, orient="vertical", command=p_canvas.yview)
         self.proj_inner = ttk.Frame(p_canvas, style="Card.TFrame")
         self.proj_inner.bind("<Configure>", lambda e: p_canvas.configure(scrollregion=p_canvas.bbox("all")))
@@ -2058,7 +2262,20 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         p_canvas.pack(side="left", fill="both", expand=True)
         p_scroll.pack(side="right", fill="y")
         self._bind_wheel(proj_list_frame, p_canvas)
-        ttk.Label(self.proj_inner, text="Нажмите «Найти все мои проекты на этом ПК» — радар проверит историю Cursor / VS Code и рабочие папки.", style="Muted.TLabel").pack(anchor="w", padx=6, pady=8)
+        ttk.Label(self.proj_inner, text="Нажмите «Найти проекты на ПК» — радар проверит историю Cursor / VS Code и рабочие папки.", style="Muted.TLabel").pack(anchor="w", padx=6, pady=8)
+
+        proj_actions = ttk.Frame(p_proj)
+        proj_actions.pack(fill="x", pady=(0, 8))
+        self.save_proj_btn = ttk.Button(proj_actions, text="Сохранить выбранные проекты сейчас", style="Accent.TButton", command=self._start_save_selected_projects)
+        self.save_proj_btn.pack(side="left", padx=(0, 8))
+        ttk.Button(proj_actions, text="Включить в общий сбор →", style="Preset.TButton", command=self._confirm_projects_to_collect).pack(side="left", padx=(0, 10))
+        ttk.Label(proj_actions, textvariable=self.proj_status_var, style="Found.TLabel").pack(side="left", padx=(0, 10))
+        self.proj_progress = ttk.Progressbar(proj_actions, mode="determinate", style="Horizontal.TProgressbar")
+        self.proj_progress.pack(side="left", fill="x", expand=True)
+
+        self.proj_log = scrolledtext.ScrolledText(p_proj, height=6, state="disabled", font=mono_font, bg=p["log_bg"], fg=p["log_fg"], insertbackground=p["log_fg"], relief="solid", bd=1, padx=8, pady=6)
+        self.proj_log.pack(fill="x")
+        self._log_boxes.append(self.proj_log)
 
         # PAGE 3: RESTORE
         p_res = self.pages["restore"]
@@ -2079,8 +2296,9 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         ttk.Entry(rr2, textvariable=self.restore_pwd_var, show="*", width=20).pack(side="left", padx=6)
 
         ttk.Button(p_res, text="Запустить восстановление", style="Accent.TButton", command=self._start_restore).pack(anchor="w", pady=(0, 8))
-        self.restore_log = scrolledtext.ScrolledText(p_res, height=22, state="disabled", font=mono_font, bg="#0f172a", fg="#e2e8f0", relief="flat", padx=8, pady=6)
+        self.restore_log = scrolledtext.ScrolledText(p_res, height=22, state="disabled", font=mono_font, bg=p["log_bg"], fg=p["log_fg"], insertbackground=p["log_fg"], relief="solid", bd=1, padx=8, pady=6)
         self.restore_log.pack(fill="both", expand=True)
+        self._log_boxes.append(self.restore_log)
 
         # PAGE 4: COMPARE & OLD-LIFE VAULT
         p_vault = self.pages["vault"]
@@ -2110,12 +2328,15 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         ttk.Entry(v2, textvariable=self.vault_query_var).pack(side="left", fill="x", expand=True, padx=6)
         ttk.Button(v2, text="Искать по всем архивам", style="Preset.TButton", command=self._run_vault_search).pack(side="left")
 
-        self.diff_log = scrolledtext.ScrolledText(p_vault, height=16, state="disabled", font=mono_font, bg="#0f172a", fg="#e2e8f0", relief="flat", padx=8, pady=6)
+        self.diff_log = scrolledtext.ScrolledText(p_vault, height=16, state="disabled", font=mono_font, bg=p["log_bg"], fg=p["log_fg"], insertbackground=p["log_fg"], relief="solid", bd=1, padx=8, pady=6)
         self.diff_log.pack(fill="both", expand=True)
+        self._log_boxes.append(self.diff_log)
 
         self._switch_page("collect")
 
     def _switch_page(self, page_id: str) -> None:
+        self.current_page = page_id
+        p = self._palette()
         for pid, frame in self.pages.items():
             if pid == page_id:
                 frame.pack(fill="both", expand=True)
@@ -2123,9 +2344,9 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                 frame.pack_forget()
         for pid, btn in self.nav_buttons.items():
             if pid == page_id:
-                btn.configure(bg="#2563eb", fg="#ffffff", activebackground="#1d4ed8", activeforeground="#ffffff")
+                btn.configure(bg=p["rail_fg"], fg="#050505", activebackground=p["rail_fg"], activeforeground="#050505")
             else:
-                btn.configure(bg="#0f172a", fg="#cbd5e1", activebackground="#1e293b", activeforeground="#ffffff")
+                btn.configure(bg=p["rail_bg"], fg=p["rail_nav_fg"], activebackground=p["rail_nav_hover"], activeforeground=p["rail_fg"])
 
     def _set_category_filter(self, cat_id: str) -> None:
         self.active_cat = cat_id
@@ -2233,22 +2454,36 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         self.log_box = scrolledtext.ScrolledText(collect_tab, height=8, state="disabled", font=mono_font)
         self.log_box.pack(fill="x")
 
-        # Classic Project Radar tab
+        self.classic_notebook = notebook
+        # Classic Project Radar tab (with Save button too!)
         pbar = ttk.Frame(proj_tab)
         pbar.pack(fill="x", pady=(0, 8))
         self.scan_proj_btn = ttk.Button(pbar, text="Найти мои проекты (Cursor / Codex / Git)", command=self._start_project_scan)
-        self.scan_proj_btn.pack(side="left", padx=(0, 8))
+        self.scan_proj_btn.pack(side="left", padx=(0, 6))
+        ttk.Button(pbar, text="+ Папка для поиска...", command=self._add_project_scan_root).pack(side="left", padx=(0, 6))
         ttk.Button(pbar, text="Выбрать все", command=lambda: self._toggle_all_projects(True)).pack(side="left", padx=(0, 6))
         ttk.Button(pbar, text="Снять все", command=lambda: self._toggle_all_projects(False)).pack(side="left")
-        pc = tk.Canvas(proj_tab, highlightthickness=0)
-        ps = ttk.Scrollbar(proj_tab, orient="vertical", command=pc.yview)
+        pc_wrap = ttk.Frame(proj_tab)
+        pc_wrap.pack(fill="both", expand=True, pady=(0, 8))
+        pc = tk.Canvas(pc_wrap, highlightthickness=0)
+        ps = ttk.Scrollbar(pc_wrap, orient="vertical", command=pc.yview)
         self.proj_inner = ttk.Frame(pc)
         self.proj_inner.bind("<Configure>", lambda e: pc.configure(scrollregion=pc.bbox("all")))
         pc.create_window((0, 0), window=self.proj_inner, anchor="nw")
         pc.configure(yscrollcommand=ps.set)
         pc.pack(side="left", fill="both", expand=True)
         ps.pack(side="right", fill="y")
-        self._bind_wheel(proj_tab, pc)
+        self._bind_wheel(pc_wrap, pc)
+        p_act = ttk.Frame(proj_tab)
+        p_act.pack(fill="x", pady=(0, 6))
+        self.save_proj_btn = ttk.Button(p_act, text="Сохранить выбранные проекты сейчас", command=self._start_save_selected_projects)
+        self.save_proj_btn.pack(side="left", padx=(0, 8))
+        ttk.Button(p_act, text="Включить в общий сбор →", command=self._confirm_projects_to_collect).pack(side="left", padx=(0, 10))
+        ttk.Label(p_act, textvariable=self.proj_status_var).pack(side="left", padx=(0, 8))
+        self.proj_progress = ttk.Progressbar(p_act, mode="determinate")
+        self.proj_progress.pack(side="left", fill="x", expand=True)
+        self.proj_log = scrolledtext.ScrolledText(proj_tab, height=6, state="disabled", font=mono_font)
+        self.proj_log.pack(fill="x")
 
         # Classic Restore tab
         res_cfg = ttk.LabelFrame(restore_tab, text="Папка переноса или .kovcheg", padding=10)
@@ -2308,6 +2543,18 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             elif mode == "home":
                 var.set(item_id in home_ids)
 
+    def _update_project_counter(self) -> None:
+        selected_cnt = sum(1 for v in self.project_vars.values() if v.get())
+        self.proj_status_var.set(f"Проектов выбрано: {selected_cnt}")
+
+    def _add_project_scan_root(self) -> None:
+        picked = filedialog.askdirectory(title="Выберите папку или диск для поиска проектов")
+        if not picked:
+            return
+        if picked not in self.extra_project_roots:
+            self.extra_project_roots.append(picked)
+        self._start_project_scan()
+
     def _start_project_scan(self) -> None:
         self.scan_proj_btn.configure(state="disabled")
         for w in self.proj_inner.winfo_children():
@@ -2316,7 +2563,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         threading.Thread(target=self._run_project_scan_worker, daemon=True).start()
 
     def _run_project_scan_worker(self) -> None:
-        found = discover_user_projects()
+        found = discover_user_projects(extra_roots=self.extra_project_roots or None)
         self.discovered_projects = found
 
         def render() -> None:
@@ -2324,10 +2571,11 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                 w.destroy()
             self.project_vars.clear()
             if not found:
-                ttk.Label(self.proj_inner, text="Проекты автоматически не найдены. Вы можете добавить любую папку вручную на вкладке «Сбор и Архив».", style=self._muted_label_style).pack(anchor="w", padx=6, pady=8)
+                ttk.Label(self.proj_inner, text="Проекты автоматически не найдены. Нажмите «+ Папка для поиска...» чтобы указать нужный диск.", style=self._muted_label_style).pack(anchor="w", padx=6, pady=8)
             else:
                 for p in found:
                     var = tk.BooleanVar(value=True)
+                    var.trace_add("write", lambda *_: self._update_project_counter())
                     self.project_vars[p["path"]] = var
                     row = ttk.Frame(self.proj_inner, style=self._card_frame_style)
                     row.pack(fill="x", pady=2, padx=4)
@@ -2341,6 +2589,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                     cb.state(["!alternate"])
                     cb.pack(side="left", anchor="w")
                     ttk.Label(row, text=f"  {p['path']}", style=self._muted_label_style).pack(side="left", anchor="w")
+            self._update_project_counter()
             self.scan_proj_btn.configure(state="normal")
 
         self.after(0, render)
@@ -2348,6 +2597,146 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
     def _toggle_all_projects(self, state: bool) -> None:
         for var in self.project_vars.values():
             var.set(state)
+        self._update_project_counter()
+
+    def _confirm_projects_to_collect(self) -> None:
+        self._update_project_counter()
+        selected_cnt = sum(1 for v in self.project_vars.values() if v.get())
+        self._log(self.log_box, f"[Радар] В общий сбор включено проектов: {selected_cnt} (папка 09_Projects/).")
+        if self.classic and hasattr(self, "classic_notebook"):
+            self.classic_notebook.select(0)
+        elif hasattr(self, "pages"):
+            self._switch_page("collect")
+
+    def _start_save_selected_projects(self) -> None:
+        chosen = [p for p in self.discovered_projects if self.project_vars.get(p["path"], tk.BooleanVar(value=False)).get()]
+        if not chosen:
+            messagebox.showwarning("Проекты не выбраны", "Сначала нажмите «Найти проекты на ПК» и отметьте галочками нужные проекты.")
+            return
+        self.save_proj_btn.configure(state="disabled")
+        self.proj_progress.configure(value=0)
+        threading.Thread(target=self._run_save_projects_worker, args=(chosen,), daemon=True).start()
+
+    def _run_save_projects_worker(self, chosen: list[dict]) -> None:
+        try:
+            max_mb = int(self.max_mb_var.get() or "0")
+        except ValueError:
+            max_mb = 0
+        max_bytes = max_mb * 1024 * 1024
+        extra_excludes = [s.strip() for s in self.excludes_var.get().split(",") if s.strip()]
+        excludes = list(set(HEAVY_EXCLUDES + extra_excludes))
+
+        ts = datetime.now().strftime("%Y-%m-%d_%H%M")
+        bname = f"{(self.bundle_name_var.get().strip() or 'Kovcheg')}_Projects"
+        bundle_dir = Path(self.dest_dir_var.get()).expanduser().resolve() / f"{bname}_{ts}"
+        bundle_dir.mkdir(parents=True, exist_ok=True)
+        bundle_resolved = bundle_dir.resolve()
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps({"schema_version": APP_VERSION, "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        self._log(self.proj_log, f"Сохранение выбранных проектов ({len(chosen)}) -> {bundle_dir}")
+
+        manifest_entries = []
+        total_files = 0
+        total_bytes = 0
+        used_names: set[str] = set()
+
+        for idx, proj in enumerate(chosen, start=1):
+            src = Path(proj["path"])
+            safe_base = re.sub(r"[^a-zA-Zа-яА-Я0-9_.-]+", "_", proj["name"]) or f"project_{idx}"
+            safe_name = safe_base
+            suffix = 2
+            while safe_name.lower() in used_names:
+                safe_name = f"{safe_base}_{suffix}"
+                suffix += 1
+            used_names.add(safe_name.lower())
+
+            bundle_rel = f"09_Projects/{safe_name}"
+            dst = bundle_dir / bundle_rel
+            self._log(self.proj_log, f"[{idx}/{len(chosen)}] {proj['name']} ({src})")
+
+            if not src.exists():
+                self._log(self.proj_log, "   -> Папка недоступна, пропуск")
+                continue
+
+            src_resolved = src.resolve()
+            if src_resolved == bundle_resolved or bundle_resolved in src_resolved.parents:
+                self._log(self.proj_log, "   -> Пропуск: защита от рекурсивного копирования")
+                continue
+
+            fc, bc = 0, 0
+            sha_samples: dict[str, str] = {}
+            for root, dirs, files in os.walk(src, followlinks=False):
+                rel_root = Path(root).relative_to(src)
+                rel_str = "" if str(rel_root) == "." else str(rel_root).replace("\\", "/")
+                kept_dirs = []
+                for d in dirs:
+                    dp = Path(root) / d
+                    try:
+                        if dp.resolve() == bundle_resolved:
+                            continue
+                    except OSError:
+                        pass
+                    if is_kovcheg_bundle_dir(dp):
+                        continue
+                    if not is_excluded(f"{rel_str}/{d}".lstrip("/"), excludes):
+                        kept_dirs.append(d)
+                dirs[:] = kept_dirs
+                (dst / rel_root).mkdir(parents=True, exist_ok=True)
+                for fname in files:
+                    rel_file = f"{rel_str}/{fname}".lstrip("/")
+                    if is_excluded(rel_file, excludes):
+                        continue
+                    sf = Path(root) / fname
+                    df = dst / rel_root / fname
+                    try:
+                        sz = sf.stat().st_size
+                        if max_bytes > 0 and sz > max_bytes:
+                            continue
+                        shutil.copy2(sf, df)
+                        fc += 1
+                        bc += sz
+                        if len(sha_samples) < 30 and sz < 15 * 1024 * 1024:
+                            sha_samples[rel_file] = file_sha256(df)
+                    except OSError:
+                        pass
+
+            total_files += fc
+            total_bytes += bc
+            self._log(self.proj_log, f"   -> Сохранено: {fc} файлов ({_format_size(bc)})")
+            manifest_entries.append({
+                "id": f"project_{idx}",
+                "name": f"Проект: {proj['name']}",
+                "bundle_path": bundle_rel,
+                "source_path": str(src),
+                "target_restore_path": f"~/Projects/{safe_name}",
+                "status": "collected",
+                "files_copied": fc,
+                "bytes_copied": bc,
+                "sha256_sample": sha_samples,
+            })
+            self.after(0, lambda v=(idx / max(1, len(chosen))) * 100: self.proj_progress.configure(value=v))
+
+        manifest = {
+            "schema_version": APP_VERSION,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "hostname": socket.gethostname(),
+            "source_os": f"{platform.system()} {platform.release()}",
+            "bundle_name": bname,
+            "total_files": total_files,
+            "total_size_bytes": total_bytes,
+            "entries": manifest_entries,
+            "system_snapshots": [],
+            "discovered_projects": chosen,
+        }
+        portal_file = export_time_capsule_portal(bundle_dir, manifest, [], chosen)
+        manifest["system_snapshots"].append(portal_file)
+        (bundle_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        self._log(self.proj_log, f"Готово! Сохранено {len(manifest_entries)} проектов ({total_files} файлов, {_format_size(total_bytes)})")
+        self._log(self.proj_log, f"Папка: {bundle_dir}")
+        self.after(0, lambda: self.save_proj_btn.configure(state="normal"))
 
     def _log(self, box: scrolledtext.ScrolledText, msg: str) -> None:
         def append() -> None:
@@ -2420,7 +2809,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         bundle_dir.mkdir(parents=True, exist_ok=True)
         bundle_resolved = bundle_dir.resolve()
         (bundle_dir / "manifest.json").write_text(
-            json.dumps({"schema_version": "2.0", "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
+            json.dumps({"schema_version": APP_VERSION, "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
             encoding="utf-8",
         )
         self._log(self.log_box, f"Старт оффлайн-сбора Ковчег {APP_VERSION} -> {bundle_dir}")
@@ -2550,7 +2939,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         all_snapshots = snaps + browser_exports + hidden_exports
 
         manifest = {
-            "schema_version": "2.0",
+            "schema_version": APP_VERSION,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "hostname": socket.gethostname(),
             "source_os": f"{platform.system()} {platform.release()}",

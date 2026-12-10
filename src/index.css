@@ -2,31 +2,61 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-sans: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
 @layer base {
-  html {
+  :root {
+    --k-bg: #ffffff;
+    --k-surface: #ffffff;
+    --k-elevated: #f2f2f2;
+    --k-ink: #050505;
+    --k-body: #171717;
+    --k-muted: #696969;
+    --k-border-soft: #c9c9c9;
+    --k-border-strong: #050505;
+    --k-grid-color: rgba(5, 5, 5, 0.05);
     color-scheme: light;
   }
 
   html.dark {
+    --k-bg: #050505;
+    --k-surface: #050505;
+    --k-elevated: #0a110b;
+    --k-ink: #00ff41;
+    --k-body: #e5f5e9;
+    --k-muted: #6b9e78;
+    --k-border-soft: #1a3d24;
+    --k-border-strong: #00ff41;
+    --k-grid-color: rgba(0, 255, 65, 0.075);
     color-scheme: dark;
   }
 
+  html {
+    background-color: var(--k-bg);
+  }
+
   body {
-    font-family: var(--font-sans);
-    background-color: #f4f6f9;
-    color: #0f172a;
-    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    font-family: var(--font-mono);
+    background-color: var(--k-bg);
+    background-image:
+      linear-gradient(to right, var(--k-grid-color) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--k-grid-color) 1px, transparent 1px);
+    background-size: 32px 32px;
+    color: var(--k-body);
+    letter-spacing: -0.025em;
+    transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   html.dark body {
-    background-color: #090d16;
-    color: #e2e8f0;
-    letter-spacing: 0.005em;
+    letter-spacing: -0.015em;
+  }
+
+  html.dark ::selection {
+    background-color: #00ff41;
+    color: #050505;
   }
 
   h1, h2, h3, .font-display {

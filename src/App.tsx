@@ -259,12 +259,12 @@ export default function App() {
     const url = URL.createObjectURL(zipBlob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${settings.bundleName}_Kovcheg_v2_Offline_Kit.zip`;
+    a.download = `${settings.bundleName}_Kovcheg_v3_Offline_Kit.zip`;
     a.click();
     URL.revokeObjectURL(url);
 
     setDownloadFeedback(
-      `Скачан оффлайн-набор ${settings.bundleName}_Kovcheg_v2_Offline_Kit.zip. Распакуйте и запустите без интернета.`
+      `Скачан оффлайн-набор ${settings.bundleName}_Kovcheg_v3_Offline_Kit.zip — распакуйте и запустите локально без интернета.`
     );
     setTimeout(() => setDownloadFeedback(null), 5000);
   };
@@ -272,18 +272,20 @@ export default function App() {
   return (
     <div
       id="top"
-      className="min-h-screen flex flex-col bg-[#f4f6f9] dark:bg-[#090d16] text-slate-900 dark:text-slate-100"
+      className="min-h-screen flex flex-col text-[#171717] dark:text-[#e5f5e9]"
     >
       <TopBar
         activeView={activeView}
         onChangeView={setActiveView}
         onDownloadBundle={handleDownloadBundle}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
       />
 
       {downloadFeedback && (
         <div
           role="status"
-          className="bg-blue-600 dark:bg-blue-500 text-white dark:text-slate-950 text-xs font-medium px-6 py-2.5 text-center"
+          className="bg-[#050505] dark:bg-[#00ff41] text-white dark:text-[#050505] border-b border-[#050505] dark:border-[#00ff41] text-xs font-bold px-6 py-2.5 text-center"
         >
           {downloadFeedback}
         </div>

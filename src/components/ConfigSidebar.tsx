@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderPlus, Moon, Sun } from 'lucide-react';
+import { FolderPlus } from 'lucide-react';
 import { MIGRATION_PRESETS } from '../data/catalog';
 import { BundleSettings, CustomPathItem, TargetOS } from '../types/migration';
 import { PWAInstallButton } from './OfflineControls';
@@ -50,7 +50,8 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
       name: customName.trim(),
       sourcePath: customPath.trim(),
       targetSubdir:
-        customSubdir.trim() || `07_Custom/${customName.trim().replace(/[^a-zA-Zа-яА-Я0-9_-]/g, '_')}`,
+        customSubdir.trim() ||
+        `07_Custom/${customName.trim().replace(/[^a-zA-Zа-яА-Я0-9_-]/g, '_')}`,
       preservePermissions: customPerm,
     });
     setCustomName('');
@@ -61,22 +62,22 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
   };
 
   return (
-    <aside className="w-full lg:w-[292px] shrink-0 space-y-5">
-      <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-4">
+    <aside className="w-full lg:w-[296px] shrink-0 space-y-5">
+      <section className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] p-4 space-y-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+          <label className="block text-xs font-bold text-[#050505] dark:text-[#00ff41] mb-2">
             Откуда собираем (текущий ПК)
           </label>
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg">
+          <div className="grid grid-cols-3 border-t border-l border-[#050505] dark:border-[#00ff41]">
             {OS_OPTIONS.map((os) => (
               <button
                 key={os.id}
                 type="button"
                 onClick={() => onChangeSourceOS(os.id)}
-                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-2 py-2 text-xs font-semibold border-r border-b border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap cursor-pointer ${
                   sourceOS === os.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505]'
+                    : 'bg-white text-[#171717] hover:bg-[#f2f2f2] dark:bg-[#050505] dark:text-[#e5f5e9] dark:hover:bg-[#0a110b]'
                 }`}
               >
                 {os.label}
@@ -86,19 +87,19 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-            Куда переносим (новая система)
+          <label className="block text-xs font-bold text-[#050505] dark:text-[#00ff41] mb-2">
+            Куда переносим (новая ОС)
           </label>
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg">
+          <div className="grid grid-cols-3 border-t border-l border-[#050505] dark:border-[#00ff41]">
             {OS_OPTIONS.map((os) => (
               <button
                 key={os.id}
                 type="button"
                 onClick={() => onChangeTargetOS(os.id)}
-                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-2 py-2 text-xs font-semibold border-r border-b border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap cursor-pointer ${
                   targetOS === os.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505]'
+                    : 'bg-white text-[#171717] hover:bg-[#f2f2f2] dark:bg-[#050505] dark:text-[#e5f5e9] dark:hover:bg-[#0a110b]'
                 }`}
               >
                 {os.label}
@@ -106,19 +107,21 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
             ))}
           </div>
           {sourceOS !== targetOS && (
-            <p className="mt-2.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="mt-2.5 text-[11px] text-[#696969] dark:text-[#6b9e78] leading-relaxed">
               Кросс-ОС режим: пути в{' '}
-              <span className="font-mono text-slate-800 dark:text-slate-200">manifest.json</span> и{' '}
-              <span className="font-mono text-slate-800 dark:text-slate-200">restore.py</span>{' '}
+              <span className="text-[#050505] dark:text-[#00ff41] font-semibold">manifest.json</span> и{' '}
+              <span className="text-[#050505] dark:text-[#00ff41] font-semibold">restore.py</span>{' '}
               автоматически переведены под структуру новой ОС.
             </p>
           )}
         </div>
       </section>
 
-      <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-        <h2 className="text-xs font-semibold text-slate-700 dark:text-slate-300">Сценарии Ковчега 2.0</h2>
-        <div className="space-y-1.5">
+      <section className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41]">
+        <div className="px-4 py-2.5 border-b border-[#050505] dark:border-[#00ff41] bg-[#050505] dark:bg-[#00ff41] text-white dark:text-[#050505]">
+          <h2 className="text-xs font-bold">Сценарии Ковчега 3.0</h2>
+        </div>
+        <div className="divide-y divide-[#c9c9c9] dark:divide-[#1a3d24]">
           {MIGRATION_PRESETS.map((preset) => {
             const active = activePresetId === preset.id;
             return (
@@ -126,14 +129,20 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                 key={preset.id}
                 type="button"
                 onClick={() => onApplyPreset(preset.id)}
-                className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
+                className={`group w-full text-left px-4 py-3 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-blue-50/80 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-slate-950 dark:text-white'
-                    : 'bg-white dark:bg-transparent border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+                    ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505]'
+                    : 'bg-white dark:bg-[#050505] text-[#050505] dark:text-[#00ff41] hover:bg-[#050505] hover:text-white dark:hover:bg-[#00ff41] dark:hover:text-[#050505]'
                 }`}
               >
-                <div className="text-xs font-semibold">{preset.name}</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                <div className="text-xs font-bold">{preset.name}</div>
+                <div
+                  className={`text-[11px] mt-1 leading-snug ${
+                    active
+                      ? 'text-[#d8d8d8] dark:text-[#05290d]'
+                      : 'text-[#696969] dark:text-[#6b9e78] group-hover:text-[#d8d8d8] dark:group-hover:text-[#05290d]'
+                  }`}
+                >
                   {preset.description}
                 </div>
               </button>
@@ -142,11 +151,14 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
         </div>
       </section>
 
-      <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-3.5">
-        <h2 className="text-xs font-semibold text-slate-700 dark:text-slate-300">Параметры архива</h2>
+      <section className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] p-4 space-y-3.5">
+        <h2 className="text-xs font-bold text-[#050505] dark:text-[#00ff41]">Параметры архива</h2>
 
         <div>
-          <label htmlFor="bundle-name" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+          <label
+            htmlFor="bundle-name"
+            className="block text-[11px] text-[#696969] dark:text-[#6b9e78] mb-1"
+          >
             Имя папки переноса
           </label>
           <input
@@ -158,13 +170,15 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                 bundleName: e.target.value.replace(/[^a-zA-Z0-9_-]/g, '') || 'PC_Migration',
               })
             }
-            className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white dark:focus:bg-slate-950"
+            className="w-full px-3 py-1.5 text-xs bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none focus:bg-[#f2f2f2] dark:focus:bg-[#0a110b]"
           />
         </div>
 
         <div>
-          <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1.5">Упаковка результата</label>
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg">
+          <label className="block text-[11px] text-[#696969] dark:text-[#6b9e78] mb-1.5">
+            Упаковка результата
+          </label>
+          <div className="grid grid-cols-3 border-t border-l border-[#050505] dark:border-[#00ff41]">
             {[
               { id: 'folder' as const, label: 'Папка' },
               { id: 'zip' as const, label: '.zip' },
@@ -174,10 +188,10 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                 key={fmt.id}
                 type="button"
                 onClick={() => onChangeSettings({ archiveFormat: fmt.id })}
-                className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-2 py-1.5 text-xs font-semibold border-r border-b border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap cursor-pointer ${
                   settings.archiveFormat === fmt.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505]'
+                    : 'bg-white text-[#171717] hover:bg-[#f2f2f2] dark:bg-[#050505] dark:text-[#e5f5e9] dark:hover:bg-[#0a110b]'
                 }`}
               >
                 {fmt.label}
@@ -188,7 +202,10 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label htmlFor="max-size-mb" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+            <label
+              htmlFor="max-size-mb"
+              className="block text-[11px] text-[#696969] dark:text-[#6b9e78] mb-1"
+            >
               Лимит (МБ, 0=∞)
             </label>
             <input
@@ -202,11 +219,14 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                   maxFileSizeMb: Math.max(0, Number.parseInt(e.target.value || '0', 10) || 0),
                 })
               }
-              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-2.5 py-1.5 text-xs tabular-nums bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none focus:bg-[#f2f2f2] dark:focus:bg-[#0a110b]"
             />
           </div>
           <div>
-            <label htmlFor="custom-excludes" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+            <label
+              htmlFor="custom-excludes"
+              className="block text-[11px] text-[#696969] dark:text-[#6b9e78] mb-1"
+            >
               Исключения
             </label>
             <input
@@ -215,21 +235,21 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               placeholder="*.iso, *.dmg"
               value={settings.customExcludes}
               onChange={(e) => onChangeSettings({ customExcludes: e.target.value })}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none focus:bg-[#f2f2f2] dark:focus:bg-[#0a110b]"
             />
           </div>
         </div>
 
-        <div className="space-y-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+        <div className="space-y-2.5 pt-3 border-t border-[#c9c9c9] dark:border-[#1a3d24]">
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={settings.exportReadableBrowsers}
               onChange={(e) => onChangeSettings({ exportReadableBrowsers: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
             />
-            <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-              Экспорт <span className="font-mono">ВСЕ_ЗАКЛАДКИ.html</span> и топ-истории сайтов
+            <span className="text-[11px] text-[#171717] dark:text-[#e5f5e9] leading-snug">
+              Экспорт <span className="font-bold">ВСЕ_ЗАКЛАДКИ.html</span> и истории сайтов
             </span>
           </label>
 
@@ -238,10 +258,10 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               type="checkbox"
               checked={settings.exportHiddenSystemSecrets}
               onChange={(e) => onChangeSettings({ exportHiddenSystemSecrets: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
             />
-            <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-              Спасти Wi-Fi пароли, переменные ENV, Записки и <span className="font-mono">/etc</span> Linux
+            <span className="text-[11px] text-[#171717] dark:text-[#e5f5e9] leading-snug">
+              Wi-Fi пароли, переменные ENV, Записки и <span className="font-bold">/etc</span> Linux
             </span>
           </label>
 
@@ -250,10 +270,10 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               type="checkbox"
               checked={settings.buildTimeCapsuleHtml}
               onChange={(e) => onChangeSettings({ buildTimeCapsuleHtml: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
             />
-            <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-              Создать оффлайн-портал <span className="font-mono">ОТКРЫТЬ_АРХИВ.html</span>
+            <span className="text-[11px] text-[#171717] dark:text-[#e5f5e9] leading-snug">
+              Создать оффлайн-портал <span className="font-bold">ОТКРЫТЬ_АРХИВ.html</span>
             </span>
           </label>
 
@@ -262,10 +282,10 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               type="checkbox"
               checked={settings.autoScanProjects}
               onChange={(e) => onChangeSettings({ autoScanProjects: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
             />
-            <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-              Просканировать проекты Cursor / Codex / Git и записать индекс
+            <span className="text-[11px] text-[#171717] dark:text-[#e5f5e9] leading-snug">
+              Радар проектов Cursor / Codex / Git и индекс
             </span>
           </label>
 
@@ -274,10 +294,10 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               type="checkbox"
               checked={settings.encryptArchive}
               onChange={(e) => onChangeSettings({ encryptArchive: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
             />
-            <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-              Зашифровать паролем (<span className="font-mono">.kovcheg</span>)
+            <span className="text-[11px] text-[#171717] dark:text-[#e5f5e9] leading-snug">
+              Зашифровать паролем (<span className="font-bold">.kovcheg</span>)
             </span>
           </label>
 
@@ -286,33 +306,34 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               type="checkbox"
               checked={settings.excludeHeavyCaches}
               onChange={(e) => onChangeSettings({ excludeHeavyCaches: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
             />
-            <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-              Пропускать тяжёлые кэши (<span className="font-mono">node_modules</span>, <span className="font-mono">.gguf</span>)
+            <span className="text-[11px] text-[#171717] dark:text-[#e5f5e9] leading-snug">
+              Пропускать кэши (<span className="font-bold">node_modules</span>,{' '}
+              <span className="font-bold">.gguf</span>)
             </span>
           </label>
         </div>
       </section>
 
-      <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-3">
+      <section className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] p-4 space-y-3">
         {!showCustomForm ? (
           <button
             type="button"
             onClick={() => setShowCustomForm(true)}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#050505] dark:text-[#00ff41] bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] hover:bg-[#050505] hover:text-white dark:hover:bg-[#00ff41] dark:hover:text-[#050505] transition-colors cursor-pointer"
           >
-            <FolderPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Добавить свою папку с проектами</span>
+            <FolderPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Добавить свою папку</span>
           </button>
         ) : (
           <form onSubmit={handleSubmitCustom} className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">Свой путь</h3>
+              <h3 className="text-xs font-bold text-[#050505] dark:text-[#00ff41]">Свой путь</h3>
               <button
                 type="button"
                 onClick={() => setShowCustomForm(false)}
-                className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                className="text-xs text-[#696969] dark:text-[#6b9e78] hover:text-[#050505] dark:hover:text-[#00ff41] cursor-pointer"
               >
                 Отмена
               </button>
@@ -323,7 +344,7 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               placeholder="Название (напр. Проекты Cursor)"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none"
             />
             <input
               type="text"
@@ -331,27 +352,27 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
               placeholder={sourceOS === 'windows' ? 'Путь (D:\\Projects)' : 'Путь (~/projects)'}
               value={customPath}
               onChange={(e) => setCustomPath(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none"
             />
             <input
               type="text"
               placeholder="Подпапка в архиве (необязательно)"
               value={customSubdir}
               onChange={(e) => setCustomSubdir(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none"
             />
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-[11px] text-[#171717] dark:text-[#e5f5e9] cursor-pointer">
               <input
                 type="checkbox"
                 checked={customPerm}
                 onChange={(e) => setCustomPerm(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600"
+                className="h-3.5 w-3.5 accent-[#050505] dark:accent-[#00ff41]"
               />
               <span>Сохранять права доступа (chmod)</span>
             </label>
             <button
               type="submit"
-              className="w-full py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+              className="w-full py-2 text-xs font-bold border border-[#050505] dark:border-[#00ff41] bg-[#050505] text-white hover:bg-white hover:text-[#050505] dark:bg-[#00ff41] dark:text-[#050505] dark:hover:bg-[#050505] dark:hover:text-[#00ff41] transition-colors cursor-pointer"
             >
               Добавить в сбор
             </button>
@@ -360,32 +381,30 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
 
         <PWAInstallButton />
 
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-          <span className="text-xs text-slate-500 dark:text-slate-400">Оформление</span>
-          <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg">
+        <div className="pt-3 border-t border-[#c9c9c9] dark:border-[#1a3d24] flex items-center justify-between gap-2">
+          <span className="text-[11px] text-[#696969] dark:text-[#6b9e78]">Тема экрана</span>
+          <div className="grid grid-cols-2 border-t border-l border-[#050505] dark:border-[#00ff41]">
             <button
               type="button"
               onClick={() => onChangeTheme('light')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 text-[11px] font-semibold border-r border-b border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap cursor-pointer ${
                 theme === 'light'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  ? 'bg-[#050505] text-white'
+                  : 'bg-white text-[#696969] hover:text-[#050505] dark:bg-[#050505] dark:text-[#6b9e78] dark:hover:text-[#00ff41]'
               }`}
             >
-              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Светлая</span>
+              ◐ Светлая
             </button>
             <button
               type="button"
               onClick={() => onChangeTheme('dark')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 text-[11px] font-semibold border-r border-b border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap cursor-pointer ${
                 theme === 'dark'
-                  ? 'bg-slate-800 text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  ? 'bg-[#00ff41] text-[#050505]'
+                  : 'bg-white text-[#696969] hover:text-[#050505] dark:bg-[#050505] dark:text-[#6b9e78] dark:hover:text-[#00ff41]'
               }`}
             >
-              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Тёмная</span>
+              ◑ Матрица
             </button>
           </div>
         </div>

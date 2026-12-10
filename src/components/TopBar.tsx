@@ -6,52 +6,56 @@ interface TopBarProps {
   activeView: WorkspaceView;
   onChangeView: (view: WorkspaceView) => void;
   onDownloadBundle: () => void;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
   { id: 'catalog', label: 'Конструктор' },
   { id: 'structure', label: 'Структура' },
-  { id: 'scripts', label: 'Оффлайн-приложение' },
-  { id: 'inspector', label: 'Архив и проверка' },
+  { id: 'scripts', label: 'Оффлайн-программа' },
+  { id: 'inspector', label: 'Хранилище' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
   activeView,
   onChangeView,
   onDownloadBundle,
+  theme,
+  onToggleTheme,
 }) => {
   return (
-    <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0f1523]/95 backdrop-blur-xs border-b border-slate-200/90 dark:border-slate-800 px-6 py-3.5">
-      <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-8">
+    <header className="sticky top-0 z-30 bg-white dark:bg-[#050505] border-b border-[#050505] dark:border-[#00ff41] px-6 py-3">
+      <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-6">
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             onChangeView('catalog');
           }}
-          className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          className="inline-flex items-center gap-2.5 font-display text-base font-extrabold tracking-[-0.06em] text-[#050505] dark:text-[#00ff41] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] dark:focus-visible:ring-[#00ff41]"
         >
           <svg
-            width="24"
-            height="24"
+            width="22"
+            height="22"
             viewBox="0 0 24 24"
             fill="none"
             aria-hidden="true"
             className="shrink-0"
           >
-            <rect width="24" height="24" rx="6" className="fill-blue-600 dark:fill-blue-500" />
+            <rect width="24" height="24" className="fill-[#050505] dark:fill-[#00ff41]" />
             <path
-              d="M6.5 13.5L12 8.5L17.5 13.5M8.5 13.5V17H15.5V13.5"
-              stroke="white"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+              d="M6.5 13.5L12 8.25L17.5 13.5M8.5 13.5V17H15.5V13.5"
+              className="stroke-white dark:stroke-[#050505]"
+              strokeWidth="2"
+              strokeLinecap="square"
+              strokeLinejoin="miter"
             />
           </svg>
-          <span>Ковчег</span>
+          <span>КОВЧЕГ 3.0</span>
         </a>
 
-        <nav className="flex items-center gap-7 overflow-x-auto" aria-label="Разделы утилиты">
+        <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Разделы утилиты">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -59,10 +63,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeView(item.id)}
-                className={`py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] dark:focus-visible:ring-[#00ff41] ${
                   isActive
-                    ? 'text-slate-950 dark:text-white border-blue-600 dark:border-blue-400'
-                    : 'text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'text-[#050505] dark:text-[#00ff41] border-[#050505] dark:border-[#00ff41] font-bold'
+                    : 'text-[#696969] dark:text-[#6b9e78] border-transparent hover:text-[#050505] dark:hover:text-[#00ff41] hover:border-[#c9c9c9] dark:hover:border-[#1a3d24]'
                 }`}
               >
                 {item.label}
@@ -71,14 +75,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        <div className="shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title="Переключить тему (Светлая / Чёрная Матрица)"
+            className="px-3 py-2 text-xs font-bold border border-[#050505] dark:border-[#00ff41] bg-white dark:bg-[#050505] text-[#050505] dark:text-[#00ff41] hover:bg-[#050505] hover:text-white dark:hover:bg-[#00ff41] dark:hover:text-[#050505] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {theme === 'dark' ? '◐ Светлая' : '◑ Матрица'}
+          </button>
+
           <button
             type="button"
             onClick={onDownloadBundle}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 dark:bg-blue-500 dark:hover:bg-blue-400 dark:text-slate-950 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold border border-[#050505] dark:border-[#00ff41] bg-[#050505] text-white hover:bg-white hover:text-[#050505] dark:bg-[#00ff41] dark:text-[#050505] dark:hover:bg-[#050505] dark:hover:text-[#00ff41] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] dark:focus-visible:ring-[#00ff41] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#050505]"
           >
-            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Скачать набор 2.0</span>
+            <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Скачать набор 3.0</span>
           </button>
         </div>
       </div>

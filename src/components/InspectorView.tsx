@@ -67,7 +67,7 @@ export const InspectorView: React.FC = () => {
         if (Array.isArray(parsed.apps)) {
           addOrReplaceArchive({
             id: `apps_${file.name}_${parsed.apps.length}`,
-            label: `${parsed.hostname || file.name} (список программ)`,
+            label: `${parsed.hostname || file.name} (программы)`,
             manifest: {
               hostname: parsed.hostname || file.name,
               source_os: parsed.source_os || 'Не указана',
@@ -100,7 +100,6 @@ export const InspectorView: React.FC = () => {
     const list = Array.from(files);
     if (list.length === 0) return;
 
-    // Support both a single backup folder OR a parent "Old Life Vault" folder containing multiple backups!
     const manifests = list.filter((f) => f.name === 'manifest.json');
     if (manifests.length === 0) {
       const firstRel = (list[0] as File & { webkitRelativePath?: string }).webkitRelativePath || '';
@@ -124,12 +123,15 @@ export const InspectorView: React.FC = () => {
           const fRel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || '';
           return (
             f.name === 'installed_apps.json' &&
-            (fRel === `${prefix}06_System_Packages/installed_apps.json` || fRel === `${prefix}installed_apps.json`)
+            (fRel === `${prefix}06_System_Packages/installed_apps.json` ||
+              fRel === `${prefix}installed_apps.json`)
           );
         });
         if (appsCandidate) {
           try {
-            const parsedApps = JSON.parse(await appsCandidate.text()) as { apps?: InstalledAppEntry[] };
+            const parsedApps = JSON.parse(await appsCandidate.text()) as {
+              apps?: InstalledAppEntry[];
+            };
             if (Array.isArray(parsedApps.apps)) apps = parsedApps.apps;
           } catch {
             // Ignore malformed apps JSON
@@ -170,7 +172,7 @@ export const InspectorView: React.FC = () => {
         id: 'demo_win11',
         label: 'DESKTOP-MAIN · Windows 11',
         manifest: {
-          schema_version: '2.0',
+          schema_version: '3.0.0',
           created_at: new Date().toISOString(),
           hostname: 'DESKTOP-MAIN',
           source_os: 'Windows 11',
@@ -230,16 +232,16 @@ export const InspectorView: React.FC = () => {
           ],
           discovered_projects: [
             {
-              name: 'trading-bot-ai',
-              path: 'D:\\Projects\\trading-bot-ai',
-              markers: ['.git', 'pyproject.toml', 'AGENTS.md'],
+              name: 'coren33',
+              path: 'D:\\Projects\\coren33',
+              markers: ['.git', 'package.json', 'AGENTS.md'],
               has_env: true,
               git_dirty: true,
-              size_bytes: 12_400_000,
+              size_bytes: 8_400_000,
             },
             {
-              name: 'landing-studio',
-              path: 'C:\\Users\\user\\Desktop\\landing-studio',
+              name: 'kovcheg-app',
+              path: 'C:\\Users\\user\\Desktop\\kovcheg-app',
               markers: ['package.json', '.cursorrules'],
               has_env: true,
               git_dirty: false,
@@ -259,7 +261,7 @@ export const InspectorView: React.FC = () => {
         id: 'demo_old_linux',
         label: 'thinkpad-ubuntu · Linux 6.8',
         manifest: {
-          schema_version: '2.0',
+          schema_version: '3.0.0',
           created_at: new Date(Date.now() - 86400 * 1000 * 12).toISOString(),
           hostname: 'thinkpad-ubuntu',
           source_os: 'Linux 6.8.0-generic',
@@ -328,9 +330,7 @@ export const InspectorView: React.FC = () => {
 
   const visibleArchives = useMemo(
     () =>
-      activeArchiveId === 'all'
-        ? archives
-        : archives.filter((a) => a.id === activeArchiveId),
+      activeArchiveId === 'all' ? archives : archives.filter((a) => a.id === activeArchiveId),
     [archives, activeArchiveId]
   );
 
@@ -396,13 +396,14 @@ export const InspectorView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-6 space-y-4">
-        <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white tracking-tight">
-            Архив прошлой жизни и проверка сборок
+      <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] p-6 space-y-4">
+        <div className="space-y-1.5">
+          <h1 className="font-display text-2xl font-extrabold text-[#050505] dark:text-[#00ff41] tracking-[-0.05em]">
+            Хранилище прошлой жизни и проверка архивов
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Укажите одну собранную папку или целую папку-хранилище с архивами сразу от нескольких старых систем (Windows + старые Linux) — можно искать по проектам, программам и файлам локально без отправки в сеть.
+          <p className="text-xs text-[#696969] dark:text-[#6b9e78] leading-relaxed">
+            Укажите одну папку архива или родительскую папку-хранилище сразу от нескольких старых
+            систем (Windows + старые Linux) — поиск идёт полностью локально в браузере.
           </p>
         </div>
 
@@ -433,58 +434,60 @@ export const InspectorView: React.FC = () => {
           <button
             type="button"
             onClick={() => dirInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white dark:text-slate-950 bg-blue-600 dark:bg-blue-500 rounded-lg hover:bg-blue-700 dark:hover:bg-blue-400 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold border border-[#050505] dark:border-[#00ff41] bg-[#050505] text-white hover:bg-white hover:text-[#050505] dark:bg-[#00ff41] dark:text-[#050505] dark:hover:bg-[#050505] dark:hover:text-[#00ff41] transition-colors cursor-pointer"
           >
-            <FolderSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <FolderSearch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Открыть папку архива (или хранилище)</span>
           </button>
 
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold border border-[#050505] dark:border-[#00ff41] bg-white dark:bg-[#050505] text-[#050505] dark:text-[#00ff41] hover:bg-[#050505] hover:text-white dark:hover:bg-[#00ff41] dark:hover:text-[#050505] transition-colors cursor-pointer"
           >
-            <FileSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <FileSearch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Добавить manifest.json</span>
           </button>
 
           <button
             type="button"
             onClick={loadSampleVault}
-            className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white underline underline-offset-4"
+            className="px-2 py-2 text-xs font-semibold text-[#696969] dark:text-[#6b9e78] hover:text-[#050505] dark:hover:text-[#00ff41] underline underline-offset-4 cursor-pointer"
           >
-            Показать пример хранилища (Windows + старый Linux)
+            Показать пример (Windows + старый Linux)
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-4 flex items-start gap-3 text-sm text-red-900 dark:text-red-200">
-          <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <div>{error}</div>
+        <div className="bg-[#f2f2f2] dark:bg-[#0a110b] border border-[#050505] dark:border-[#00ff41] p-4 flex items-start gap-3 text-xs text-[#050505] dark:text-[#00ff41]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <strong>Ошибка чтения:</strong> {error}
+          </div>
         </div>
       )}
 
       {archives.length === 0 ? (
-        <div className="bg-white dark:bg-[#111827] border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-12 text-center space-y-2">
-          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-            Хранилище пока пусто
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
-            Загрузите папку с внешнего диска, куда вы собрали старую Windows и старые Linux-системы. Вы сможете мгновенно находить нужные конфиги, старые проекты Cursor/Codex и программы со всех компьютеров сразу.
+        <div className="bg-white dark:bg-[#050505] border border-dashed border-[#050505] dark:border-[#00ff41] p-12 text-center space-y-2">
+          <p className="text-sm font-bold text-[#050505] dark:text-[#00ff41]">Хранилище пока пусто</p>
+          <p className="text-xs text-[#696969] dark:text-[#6b9e78] max-w-lg mx-auto leading-relaxed">
+            Загрузите папку с внешнего диска, куда вы собрали старую Windows и старые Linux-системы.
+            Можно мгновенно искать конфиги, проекты Cursor/Codex и программы со всех компьютеров
+            сразу.
           </p>
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto">
+          <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setActiveArchiveId('all')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-semibold border border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeArchiveId === 'all'
-                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505]'
+                    : 'bg-white text-[#171717] hover:bg-[#050505] hover:text-white dark:bg-[#050505] dark:text-[#e5f5e9] dark:hover:bg-[#00ff41] dark:hover:text-[#050505]'
                 }`}
               >
                 Все системы ({archives.length})
@@ -494,10 +497,10 @@ export const InspectorView: React.FC = () => {
                   key={arch.id}
                   type="button"
                   onClick={() => setActiveArchiveId(arch.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1.5 text-xs font-semibold border border-[#050505] dark:border-[#00ff41] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeArchiveId === arch.id
-                      ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505]'
+                      : 'bg-white text-[#171717] hover:bg-[#050505] hover:text-white dark:bg-[#050505] dark:text-[#e5f5e9] dark:hover:bg-[#00ff41] dark:hover:text-[#050505]'
                   }`}
                 >
                   {arch.label}
@@ -508,7 +511,7 @@ export const InspectorView: React.FC = () => {
             <div className="flex items-center gap-2 shrink-0">
               <div className="relative flex-1 sm:w-64">
                 <Search
-                  className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-3.5 h-3.5 text-[#696969] dark:text-[#6b9e78] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -516,7 +519,7 @@ export const InspectorView: React.FC = () => {
                   value={globalQuery}
                   onChange={(e) => setGlobalQuery(e.target.value)}
                   placeholder="Поиск по всем старым ПК..."
-                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] focus:outline-none focus:bg-[#f2f2f2] dark:focus:bg-[#0a110b]"
                 />
               </div>
               <button
@@ -526,79 +529,79 @@ export const InspectorView: React.FC = () => {
                   setActiveArchiveId('all');
                 }}
                 aria-label="Очистить загруженные архивы"
-                className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                className="p-2 border border-[#050505] dark:border-[#00ff41] text-[#050505] dark:text-[#00ff41] hover:bg-[#050505] hover:text-white dark:hover:bg-[#00ff41] dark:hover:text-[#050505] transition-colors cursor-pointer"
               >
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-1">
-              <div className="text-xs text-slate-500 dark:text-slate-400">Систем в хранилище</div>
-              <div className="font-display text-2xl font-bold text-slate-950 dark:text-white tabular-nums">
+          <div className="grid grid-cols-2 md:grid-cols-4 border-t border-l border-[#050505] dark:border-[#00ff41] bg-white dark:bg-[#050505]">
+            <div className="p-4 border-r border-b border-[#050505] dark:border-[#00ff41] space-y-1">
+              <div className="text-[11px] text-[#696969] dark:text-[#6b9e78]">Систем</div>
+              <div className="text-2xl font-extrabold text-[#050505] dark:text-[#00ff41] tabular-nums">
                 {visibleArchives.length}
               </div>
             </div>
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-1">
-              <div className="text-xs text-slate-500 dark:text-slate-400">Файлов в архиве</div>
-              <div className="font-display text-2xl font-bold text-slate-950 dark:text-white tabular-nums">
+            <div className="p-4 border-r border-b border-[#050505] dark:border-[#00ff41] space-y-1">
+              <div className="text-[11px] text-[#696969] dark:text-[#6b9e78]">Файлов</div>
+              <div className="text-2xl font-extrabold text-[#050505] dark:text-[#00ff41] tabular-nums">
                 {aggregated.totalFiles.toLocaleString('ru-RU')}
               </div>
             </div>
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-1">
-              <div className="text-xs text-slate-500 dark:text-slate-400">Общий объём</div>
-              <div className="font-display text-2xl font-bold text-slate-950 dark:text-white tabular-nums">
+            <div className="p-4 border-r border-b border-[#050505] dark:border-[#00ff41] space-y-1">
+              <div className="text-[11px] text-[#696969] dark:text-[#6b9e78]">Общий объём</div>
+              <div className="text-2xl font-extrabold text-[#050505] dark:text-[#00ff41] tabular-nums">
                 {formatBytes(aggregated.totalBytes)}
               </div>
             </div>
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 space-y-1">
-              <div className="text-xs text-slate-500 dark:text-slate-400">Найдено проектов</div>
-              <div className="font-display text-2xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+            <div className="p-4 border-r border-b border-[#050505] dark:border-[#00ff41] space-y-1">
+              <div className="text-[11px] text-[#696969] dark:text-[#6b9e78]">Проектов</div>
+              <div className="text-2xl font-extrabold text-[#050505] dark:text-[#00ff41] tabular-nums">
                 {aggregated.projects.length}
               </div>
             </div>
           </div>
 
           {aggregated.projects.length > 0 && (
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200/90 dark:border-slate-800">
-                <h2 className="text-sm font-semibold text-slate-950 dark:text-white">
+            <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41]">
+              <div className="px-5 py-3 border-b border-[#050505] dark:border-[#00ff41] bg-[#f2f2f2] dark:bg-[#0a110b]">
+                <h2 className="text-xs font-bold text-[#050505] dark:text-[#00ff41]">
                   Найденные локальные проекты и репозитории ({aggregated.projects.length})
                 </h2>
               </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="divide-y divide-[#c9c9c9] dark:divide-[#1a3d24]">
                 {aggregated.projects.map(({ machine, project }, i) => (
                   <div
                     key={`${machine}_${project.path}_${i}`}
-                    className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-[#f2f2f2] dark:hover:bg-[#0a110b]"
                   >
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="font-semibold text-slate-950 dark:text-slate-100">
+                        <span className="font-bold text-[#050505] dark:text-[#00ff41]">
                           {project.name}
                         </span>
-                        <span className="text-slate-500 dark:text-slate-400">{machine}</span>
-                        <span className="text-slate-400">·</span>
-                        <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                        <span className="text-[#696969] dark:text-[#6b9e78]">{machine}</span>
+                        <span className="text-[#696969]">·</span>
+                        <span className="text-[11px] text-[#696969] dark:text-[#6b9e78]">
                           {project.markers.join(' / ')}
                         </span>
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-[11px] text-[#696969] dark:text-[#6b9e78] truncate">
                         {project.path}
                       </div>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] shrink-0">
                       {project.has_env && (
-                        <span className="text-amber-700 dark:text-amber-400 font-medium">Есть .env</span>
+                        <span className="font-bold text-[#050505] dark:text-[#00ff41]">Есть .env</span>
                       )}
                       {project.git_dirty && (
-                        <span className="text-red-700 dark:text-red-400 font-medium">
-                          Есть незакоммиченные правки
+                        <span className="font-bold text-[#050505] dark:text-[#00ff41] underline underline-offset-4">
+                          Незакоммичено
                         </span>
                       )}
                       {project.size_bytes !== undefined && (
-                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                        <span className="tabular-nums text-[#696969] dark:text-[#6b9e78]">
                           {formatBytes(project.size_bytes)}
                         </span>
                       )}
@@ -609,60 +612,60 @@ export const InspectorView: React.FC = () => {
             </div>
           )}
 
-          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200/90 dark:border-slate-800">
-              <h2 className="text-sm font-semibold text-slate-950 dark:text-white">
+          <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41]">
+            <div className="px-5 py-3 border-b border-[#050505] dark:border-[#00ff41] bg-[#f2f2f2] dark:bg-[#0a110b]">
+              <h2 className="text-xs font-bold text-[#050505] dark:text-[#00ff41]">
                 Собранные разделы ({aggregated.entries.length})
               </h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-4 font-semibold">Система</th>
-                    <th className="py-2.5 px-4 font-semibold">Модуль</th>
-                    <th className="py-2.5 px-4 font-semibold">Папка в архиве</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Файлы</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Размер</th>
-                    <th className="py-2.5 px-4 font-semibold">Статус</th>
+                  <tr className="border-b border-[#050505] dark:border-[#00ff41] text-[#696969] dark:text-[#6b9e78]">
+                    <th className="py-2.5 px-4 font-bold">Система</th>
+                    <th className="py-2.5 px-4 font-bold">Модуль</th>
+                    <th className="py-2.5 px-4 font-bold">Папка в архиве</th>
+                    <th className="py-2.5 px-4 font-bold text-right">Файлы</th>
+                    <th className="py-2.5 px-4 font-bold text-right">Размер</th>
+                    <th className="py-2.5 px-4 font-bold">Статус</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[#c9c9c9] dark:divide-[#1a3d24]">
                   {aggregated.entries.map(({ machine, entry }, i) => {
                     const collected = entry.status === 'collected';
                     return (
                       <tr
                         key={`${machine}_${entry.id}_${i}`}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                        className="hover:bg-[#f2f2f2] dark:hover:bg-[#0a110b]"
                       >
-                        <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        <td className="py-3 px-4 text-[11px] text-[#696969] dark:text-[#6b9e78] whitespace-nowrap">
                           {machine}
                         </td>
-                        <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
+                        <td className="py-3 px-4 font-bold text-[#050505] dark:text-[#00ff41]">
                           <div>{entry.name}</div>
                           {entry.preserve_permissions && (
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="text-[11px] font-normal text-[#696969] dark:text-[#6b9e78]">
                               Права chmod сохранены
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
+                        <td className="py-3 px-4 text-[#171717] dark:text-[#e5f5e9]">
                           {entry.bundle_path}
                         </td>
-                        <td className="py-3 px-4 text-right tabular-nums text-slate-800 dark:text-slate-200">
+                        <td className="py-3 px-4 text-right tabular-nums text-[#050505] dark:text-[#00ff41]">
                           {(entry.files_copied ?? 0).toLocaleString('ru-RU')}
                         </td>
-                        <td className="py-3 px-4 text-right tabular-nums text-slate-800 dark:text-slate-200">
+                        <td className="py-3 px-4 text-right tabular-nums text-[#050505] dark:text-[#00ff41]">
                           {formatBytes(entry.bytes_copied)}
                         </td>
                         <td className="py-3 px-4">
                           {collected ? (
-                            <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                            <span className="inline-flex items-center gap-1.5 text-[#050505] dark:text-[#00ff41] font-bold">
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>Собран</span>
                             </span>
                           ) : (
-                            <span className="text-slate-500 dark:text-slate-400">Не найден на ПК</span>
+                            <span className="text-[#696969] dark:text-[#6b9e78]">Не найден</span>
                           )}
                         </td>
                       </tr>
@@ -675,23 +678,23 @@ export const InspectorView: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {aggregated.apps.length > 0 && (
-              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-slate-200/90 dark:border-slate-800">
-                  <h2 className="text-sm font-semibold text-slate-950 dark:text-white">
+              <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41]">
+                <div className="px-5 py-3 border-b border-[#050505] dark:border-[#00ff41] bg-[#f2f2f2] dark:bg-[#0a110b]">
+                  <h2 className="text-xs font-bold text-[#050505] dark:text-[#00ff41]">
                     Программы со старых ПК ({aggregated.apps.length})
                   </h2>
                 </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="max-h-72 overflow-y-auto divide-y divide-[#c9c9c9] dark:divide-[#1a3d24]">
                   {aggregated.apps.map(({ machine, app }, index) => (
                     <div
                       key={`${machine}_${app.name}_${index}`}
                       className="px-5 py-2.5 flex items-center justify-between gap-4 text-xs"
                     >
                       <div className="min-w-0">
-                        <span className="font-medium text-slate-900 dark:text-slate-100">{app.name}</span>
-                        <span className="text-slate-400 ml-2">{machine}</span>
+                        <span className="font-bold text-[#050505] dark:text-[#00ff41]">{app.name}</span>
+                        <span className="text-[#696969] dark:text-[#6b9e78] ml-2">{machine}</span>
                       </div>
-                      <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="tabular-nums text-[#696969] dark:text-[#6b9e78] shrink-0">
                         {app.version || '—'}
                       </span>
                     </div>
@@ -701,20 +704,20 @@ export const InspectorView: React.FC = () => {
             )}
 
             {aggregated.snapshots.length > 0 && (
-              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-slate-200/90 dark:border-slate-800">
-                  <h2 className="text-sm font-semibold text-slate-950 dark:text-white">
+              <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41]">
+                <div className="px-5 py-3 border-b border-[#050505] dark:border-[#00ff41] bg-[#f2f2f2] dark:bg-[#0a110b]">
+                  <h2 className="text-xs font-bold text-[#050505] dark:text-[#00ff41]">
                     Экспорты, закладки, секреты и чек-листы ({aggregated.snapshots.length})
                   </h2>
                 </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="max-h-72 overflow-y-auto divide-y divide-[#c9c9c9] dark:divide-[#1a3d24]">
                   {aggregated.snapshots.map(({ machine, path }, idx) => (
                     <div
                       key={`${machine}_${path}_${idx}`}
                       className="px-5 py-2.5 flex items-center justify-between gap-4 text-xs"
                     >
-                      <span className="font-mono text-slate-700 dark:text-slate-300 truncate">{path}</span>
-                      <span className="text-slate-400 shrink-0">{machine}</span>
+                      <span className="text-[#171717] dark:text-[#e5f5e9] truncate">{path}</span>
+                      <span className="text-[#696969] dark:text-[#6b9e78] shrink-0">{machine}</span>
                     </div>
                   ))}
                 </div>

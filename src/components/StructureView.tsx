@@ -50,7 +50,7 @@ export const StructureView: React.FC<StructureViewProps> = ({
 
   const previewTitle = useMemo(() => {
     if (selectedNode.type === 'manifest') return 'manifest.json (паспорт архива и SHA-256)';
-    if (selectedNode.type === 'portal') return 'ОТКРЫТЬ_АРХИВ.html (капсула времени)';
+    if (selectedNode.type === 'portal') return 'ОТКРЫТЬ_АРХИВ.html (капсула времени 3.0)';
     if (selectedNode.type === 'restore') return 'restore_migration.py (скрипт восстановления)';
     if (selectedNode.type === 'readme') return 'README_ПЕРЕНОС.txt';
     const found = manifest.entries.find((e) => e.id === selectedNode.id);
@@ -63,14 +63,15 @@ export const StructureView: React.FC<StructureViewProps> = ({
     }
     if (selectedNode.type === 'portal') {
       return [
-        'ОТКРЫТЬ_АРХИВ.html — автономная HTML-страница, создаётся автоматически в корне папки архива.',
+        'ОТКРЫТЬ_АРХИВ.html — автономная HTML-страница в монохромном стиле Ковчег 3.0.',
+        'Создаётся автоматически в корне каждого архива (включая отдельные выгрузки Радара проектов).',
         '',
-        'Что открывается двойным кликом на любой ОС (Linux / Windows / macOS) без установки программ:',
-        '  1. Паспорт старого компьютера (ОС, имя хоста, дата снимка, общий объём).',
-        '  2. Быстрые ссылки на ВСЕ_ЗАКЛАДКИ.html, ИСТОРИЯ_И_САЙТЫ.html и МОИ_ПРОГРАММЫ.html.',
-        '  3. Блок сохранённых секретов и заметок: WIFI_ПАРОЛИ.txt, ПЕРЕМЕННЫЕ_СРЕДЫ.txt, ЗАПИСКИ_WINDOWS.txt.',
-        '  4. Список всех найденных локальных проектов (Cursor / Codex / Git) с пометками .env и незакоммиченных правок.',
-        '  5. Живой поиск по всем собранным разделам и файлам архива.',
+        'Что открывается двойным кликом на любой ОС (Linux / Windows / macOS) без интернета:',
+        '  01. Паспорт старого ПК (ОС, хост, дата снимка, общий объём).',
+        '  02. Прямые ссылки на ВСЕ_ЗАКЛАДКИ.html, ИСТОРИЯ_И_САЙТЫ.html и МОИ_ПРОГРАММЫ.html.',
+        '  03. Секреты и заметки: WIFI_ПАРОЛИ.txt, ПЕРЕМЕННЫЕ_СРЕДЫ.txt, ЗАПИСКИ_WINDOWS.txt.',
+        '  04. Все найденные локальные проекты (Cursor / Codex / Git) с флагами .env и незакоммиченных правок.',
+        '  05. Живой поиск по архиву и переключение светлой/тёмной темы.',
       ].join('\n');
     }
     if (selectedNode.type === 'restore') {
@@ -83,99 +84,92 @@ export const StructureView: React.FC<StructureViewProps> = ({
     return found ? JSON.stringify(found, null, 2) : '';
   }, [selectedNode, manifest, sourceOS, targetOS, settings, selectedIds, customPaths]);
 
+  const nodeBtnClass = (active: boolean) =>
+    `w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${
+      active
+        ? 'bg-[#050505] text-white dark:bg-[#00ff41] dark:text-[#050505] font-bold'
+        : 'text-[#171717] dark:text-[#e5f5e9] hover:bg-[#f2f2f2] dark:hover:bg-[#0a110b]'
+    }`;
+
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-6 space-y-1.5">
-        <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white tracking-tight">
-          Устройство капсулы архива 2.0
+      <div className="bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] p-6 space-y-2">
+        <h1 className="font-display text-2xl font-extrabold text-[#050505] dark:text-[#00ff41] tracking-[-0.05em]">
+          Устройство капсулы архива 3.0
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-xs text-[#696969] dark:text-[#6b9e78] leading-relaxed">
           Все данные раскладываются в одну папку{' '}
-          <span className="font-mono text-slate-900 dark:text-slate-200">{settings.bundleName}_YYYY-MM-DD/</span>{' '}
-          вместе с навигатором <span className="font-mono text-slate-900 dark:text-slate-200">ОТКРЫТЬ_АРХИВ.html</span>,
-          метаданными <span className="font-mono text-slate-900 dark:text-slate-200">manifest.json</span> и
+          <span className="text-[#050505] dark:text-[#00ff41] font-semibold">
+            {settings.bundleName}_YYYY-MM-DD/
+          </span>{' '}
+          вместе с навигатором{' '}
+          <span className="text-[#050505] dark:text-[#00ff41] font-semibold">ОТКРЫТЬ_АРХИВ.html</span>,
+          метаданными{' '}
+          <span className="text-[#050505] dark:text-[#00ff41] font-semibold">manifest.json</span> и
           скриптом восстановления под {OS_LABELS[targetOS]}.
         </p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-        <div className="xl:col-span-5 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-4 py-3 border-b border-slate-200/90 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 font-mono">
-              <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+        <div className="xl:col-span-5 bg-white dark:bg-[#050505] border border-[#050505] dark:border-[#00ff41] flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[#050505] dark:border-[#00ff41] bg-[#050505] dark:bg-[#00ff41] text-white dark:text-[#050505] flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{settings.bundleName}/</span>
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {manifest.entries.length} модулей
-            </span>
+            <span className="text-[11px] tabular-nums">{manifest.entries.length} модулей</span>
           </div>
 
-          <div className="p-3 space-y-1 text-xs overflow-y-auto max-h-[580px]">
+          <div className="p-2 space-y-0.5 text-xs overflow-y-auto max-h-[580px]">
             <button
               type="button"
               onClick={() => setSelectedNode({ type: 'portal' })}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
-                selectedNode.type === 'portal'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-medium'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-              }`}
+              className={nodeBtnClass(selectedNode.type === 'portal')}
             >
-              <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
-              <span className="font-mono">ОТКРЫТЬ_АРХИВ.html</span>
-              <span className="text-slate-400 ml-auto">оффлайн-портал</span>
+              <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>ОТКРЫТЬ_АРХИВ.html</span>
+              <span className="opacity-65 ml-auto text-[11px]">портал</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSelectedNode({ type: 'manifest' })}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
-                selectedNode.type === 'manifest'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-medium'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-              }`}
+              className={nodeBtnClass(selectedNode.type === 'manifest')}
             >
-              <FileCode className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
-              <span className="font-mono">manifest.json</span>
-              <span className="text-slate-400 ml-auto">метаданные и SHA-256</span>
+              <FileCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>manifest.json</span>
+              <span className="opacity-65 ml-auto text-[11px]">SHA-256</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSelectedNode({ type: 'restore' })}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
-                selectedNode.type === 'restore'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-medium'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-              }`}
+              className={nodeBtnClass(selectedNode.type === 'restore')}
             >
-              <FileCode className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              <span className="font-mono">restore_migration.py</span>
-              <span className="text-slate-400 ml-auto">восстановление</span>
+              <FileCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>restore_migration.py</span>
+              <span className="opacity-65 ml-auto text-[11px]">восстановление</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSelectedNode({ type: 'readme' })}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
-                selectedNode.type === 'readme'
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-medium'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-              }`}
+              className={nodeBtnClass(selectedNode.type === 'readme')}
             >
-              <FileText className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
-              <span className="font-mono">README_ПЕРЕНОС.txt</span>
-              <span className="text-slate-400 ml-auto">памятка</span>
+              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>README_ПЕРЕНОС.txt</span>
+              <span className="opacity-65 ml-auto text-[11px]">памятка</span>
             </button>
 
-            <div className="my-2 border-t border-slate-100 dark:border-slate-800" />
+            <div className="my-2 border-t border-[#c9c9c9] dark:border-[#1a3d24]" />
 
             {groupedFolders.map(([topDir, entries]) => (
               <div key={topDir} className="space-y-0.5 pt-1">
-                <div className="flex items-center gap-2 px-3 py-1.5 text-slate-800 dark:text-slate-200 font-medium font-mono">
-                  <Folder className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                <div className="flex items-center gap-2 px-3 py-1.5 text-[#050505] dark:text-[#00ff41] font-bold">
+                  <Folder className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{topDir}/</span>
                 </div>
-                <div className="pl-5 space-y-0.5">
+                <div className="pl-4 space-y-0.5">
                   {entries.map((entry) => {
                     const isActive = selectedNode.type === 'entry' && selectedNode.id === entry.id;
                     const subName = entry.bundle_path.includes('/')
@@ -186,14 +180,10 @@ export const StructureView: React.FC<StructureViewProps> = ({
                         key={entry.id}
                         type="button"
                         onClick={() => setSelectedNode({ type: 'entry', id: entry.id })}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-left transition-colors ${
-                          isActive
-                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-medium'
-                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
+                        className={nodeBtnClass(isActive)}
                       >
-                        <span className="font-mono truncate">{subName}/</span>
-                        <span className="text-[11px] text-slate-400 truncate max-w-[130px]">
+                        <span className="truncate">{subName}/</span>
+                        <span className="opacity-65 truncate max-w-[130px] ml-auto text-[11px]">
                           {entry.name}
                         </span>
                       </button>
@@ -205,12 +195,12 @@ export const StructureView: React.FC<StructureViewProps> = ({
           </div>
         </div>
 
-        <div className="xl:col-span-7 bg-[#0b1120] border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-            <span className="font-mono text-xs text-slate-200 truncate">{previewTitle}</span>
-            <span className="text-xs text-slate-400 shrink-0">Предпросмотр</span>
+        <div className="xl:col-span-7 bg-[#050505] border border-[#050505] dark:border-[#00ff41] flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[#3a3a3a] dark:border-[#1a3d24] flex items-center justify-between text-white dark:text-[#00ff41]">
+            <span className="text-xs font-bold truncate">{previewTitle}</span>
+            <span className="text-[11px] text-[#8e8e8e] dark:text-[#6b9e78] shrink-0">ПРЕДПРОСМОТР</span>
           </div>
-          <pre className="p-4 text-xs font-mono text-slate-200 overflow-auto max-h-[580px] leading-relaxed">
+          <pre className="p-4 text-xs text-[#e8e8e8] dark:text-[#b8f5c7] overflow-auto max-h-[580px] leading-relaxed">
             <code>{previewContent}</code>
           </pre>
         </div>
