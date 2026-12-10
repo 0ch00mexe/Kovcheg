@@ -86,8 +86,8 @@ export function buildManifestPreview(
   }
 
   return {
-    schema_version: '1.1',
-    generator: 'Ковчег — Оффлайн перенос системы',
+    schema_version: '2.0',
+    generator: 'Ковчег 2.0 — Оффлайн переезд и архив систем',
     bundle_name: settings.bundleName,
     source_os: sourceOS,
     target_os_hint: targetOS,
@@ -96,6 +96,10 @@ export function buildManifestPreview(
     max_file_size_mb: settings.maxFileSizeMb,
     include_checksums: settings.includeChecksumManifest,
     include_system_packages: settings.includeSystemPackages,
+    export_readable_browsers: settings.exportReadableBrowsers,
+    export_hidden_system_secrets: settings.exportHiddenSystemSecrets,
+    build_time_capsule_html: settings.buildTimeCapsuleHtml,
+    auto_scan_projects: settings.autoScanProjects,
     entries,
   };
 }
@@ -1695,8 +1699,8 @@ export function generateReadmeText(
   settings: BundleSettings
 ): string {
   const items = resolveSelectedItems(selectedIds, sourceOS);
-  return `КОВЧЕГ — ПОЛНОСТЬЮ ЛОКАЛЬНЫЙ И ОФФЛАЙН ПЕРЕНОС СИСТЕМЫ
-======================================================
+  return `КОВЧЕГ 2.0 — ОФФЛАЙН ПЕРЕЕЗД WINDOWS → LINUX И АРХИВ СТАРЫХ СИСТЕМ
+==================================================================
 Утилита работает 100% оффлайн на вашем компьютере. Никаких серверов,
 облаков и сетевых запросов.
 
@@ -1705,6 +1709,10 @@ export function generateReadmeText(
 Папка сбора: ${settings.bundleName}_<дата>
 Лимит файла: ${settings.maxFileSizeMb > 0 ? `${settings.maxFileSizeMb} МБ` : 'Без ограничений'}
 Шифрование:  ${settings.encryptArchive ? 'Да (.kovcheg PBKDF2-SHA256 + HMAC)' : 'Нет'}
+Закладки и история HTML: ${settings.exportReadableBrowsers ? 'Да (ВСЕ_ЗАКЛАДКИ.html + ИСТОРИЯ_И_САЙТЫ.html)' : 'Нет'}
+Скрытые данные ОС:       ${settings.exportHiddenSystemSecrets ? 'Да (Wi-Fi, ENV, Sticky Notes, /etc)' : 'Нет'}
+Портал «Капсула времени»: ${settings.buildTimeCapsuleHtml ? 'Да (ОТКРЫТЬ_АРХИВ.html)' : 'Нет'}
+Радар проектов (Cursor/VS Code/Codex): ${settings.autoScanProjects ? 'Включён' : 'Выключен'}
 
 СОСТАВ НАБОРА:
 1. Запустить_Ковчег_Windows.bat         — запуск двойным кликом на Windows.
@@ -1713,14 +1721,13 @@ export function generateReadmeText(
 4. collect_migration.py                 — консольный сборщик на Python 3.
 5. collect_windows.ps1 / collect_unix.sh — нативные скрипты (работают даже без Python).
 6. restore_migration.py                 — автономный скрипт восстановления (кладётся в папку).
-7. migration_config.json                — сохранённый план переноса.
+7. migration_config.json                — сохранённый план переноса 2.0.
 
-КАК ЗАПУСТИТЬ ОФФЛАЙН:
-- На Windows: просто запустите Запустить_Ковчег_Windows.bat двойным кликом.
-- На macOS / Linux: выполните chmod +x Запустить_Ковчег_Mac_Linux.command и откройте файл
-  (или в терминале: python3 kovcheg_gui.py).
-- Перенесите готовую папку (или .kovcheg) на флешку / внешний SSD,
-  откройте на новом компьютере и восстановите через вторую вкладку окна.
+ВАЖНО ПРИ ПЕРЕЕЗДЕ WINDOWS → LINUX:
+- Закладки и история браузеров извлекаются в универсальный HTML (импортируется в любой браузер Linux).
+- Пароли в Chrome/Edge/Brave/Яндекс на Windows привязаны к ключу Windows DPAPI:
+  перед сносом Windows откройте chrome://password-manager/settings и нажмите «Экспорт паролей» в CSV.
+- Пароли Firefox (key4.db + logins.json) переносятся на Linux автоматически.
 
 ВЫБРАННЫЕ КАТЕГОРИИ (${items.length + customPaths.length}):
 ${items.map((i) => `- ${i.name} (${i.paths[sourceOS]} -> ${i.targetSubdir})`).join('\n')}

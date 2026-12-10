@@ -3,6 +3,7 @@ export type TargetOS = 'windows' | 'macos' | 'linux';
 export type CategoryId =
   | 'personal'
   | 'browsers'
+  | 'ai'
   | 'keys'
   | 'devtools'
   | 'apps'
@@ -32,6 +33,7 @@ export interface MigrationItem {
   extraCommand?: OSPaths;
   defaultSelected?: boolean;
   estimatedNote: string;
+  crossOsNote?: string;
 }
 
 export interface CustomPathItem {
@@ -53,6 +55,10 @@ export interface BundleSettings {
   includeSystemPackages: boolean;
   includeChecksumManifest: boolean;
   closeBrowsersPrompt: boolean;
+  exportReadableBrowsers: boolean;
+  exportHiddenSystemSecrets: boolean;
+  buildTimeCapsuleHtml: boolean;
+  autoScanProjects: boolean;
 }
 
 export interface MigrationPreset {
@@ -60,6 +66,8 @@ export interface MigrationPreset {
   name: string;
   description: string;
   itemIds: string[];
+  recommendedSourceOS?: TargetOS;
+  recommendedTargetOS?: TargetOS;
 }
 
 export interface ManifestEntryPreview {
@@ -73,6 +81,15 @@ export interface ManifestEntryPreview {
   preserves: string[];
   exclude: string[];
   extra_command?: string;
+}
+
+export interface DiscoveredProjectSummary {
+  name: string;
+  path: string;
+  markers: string[];
+  has_env?: boolean;
+  git_dirty?: boolean;
+  size_bytes?: number;
 }
 
 export interface ParsedManifestFile {
@@ -99,4 +116,7 @@ export interface ParsedManifestFile {
     error?: string;
   }>;
   system_snapshots?: string[];
+  browser_exports?: string[];
+  hidden_exports?: string[];
+  discovered_projects?: DiscoveredProjectSummary[];
 }

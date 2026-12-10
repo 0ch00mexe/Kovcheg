@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
 """
-Ковчег — Универсальная оффлайн десктоп-утилита для сбора важных файлов, профилей браузеров,
-ключей и настроек приложений в одну переносимую папку (Windows / macOS / Linux).
+Ковчег 2.0 — Универсальная 100% оффлайн десктоп-утилита для переезда между ОС
+(Windows -> Linux / macOS) и создания «Архива прошлой жизни» со старых компьютеров.
 
-Автоматически определяет текущую ОС и подставляет реальные пути.
-Работает 100% оффлайн без интернета и сторонних библиотек.
-Запуск: python3 desktop/kovcheg_gui.py
+Что умеет v2.0:
+- Собирает личные файлы, браузеры, нейросети и ИИ-агентов (Codex, Cursor с чатами,
+  Claude Code/Desktop, Gemini CLI, Windsurf, LM Studio, Ollama, Cherry Studio),
+  ключи SSH/GPG/VPN, историю терминала, Записки Windows, Wi-Fi и переменные ENV.
+- Экспортирует читаемые ВСЕ_ЗАКЛАДКИ.html, ИСТОРИЯ_И_САЙТЫ.html, МОИ_ПРОГРАММЫ.html
+  и интерактивный оффлайн-портал ОТКРЫТЬ_АРХИВ.html.
+- Встроенный «Радар проектов» находит локальные проекты и Git-репозитории из Cursor,
+  VS Code, Codex и дисков (C:, D:, ~/) с пометкой .env и незакоммиченных правок.
+- Поддерживает поиск сразу по нескольким старым архивам (Windows + старые Linux).
+
+Работает 100% оффлайн без интернета и сторонних библиотек (только стандартный Python 3).
+Запуск:
+  python3 desktop/kovcheg_gui.py            (обновлённый интерфейс 2.0)
+  python3 desktop/kovcheg_gui.py --classic  (классический минимализм)
 """
 
 from __future__ import annotations
@@ -21,9 +32,12 @@ import plistlib
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
+import urllib.parse
 import webbrowser
 import zipfile
 from datetime import datetime, timezone
@@ -39,40 +53,60 @@ except ImportError:
     scrolledtext = None
     ttk = None
 
+APP_VERSION = "2.0"
 MAGIC_HEADER = b"KOVCHEG1"
+
 HEAVY_EXCLUDES = [
     "node_modules",
     ".git/objects",
     "__pycache__",
     ".venv",
     "venv",
+    "target",
+    ".next",
+    ".nuxt",
     "Cache",
     "Code Cache",
     "GPUCache",
     "ShaderCache",
+    "GrShaderCache",
     ".DS_Store",
     "Thumbs.db",
 ]
 
+CATEGORY_LABELS = {
+    "all": "Все",
+    "ai": "Нейросети и ИИ",
+    "browsers": "Браузеры",
+    "personal": "Личные файлы",
+    "keys": "Ключи и терминал",
+    "devtools": "Редакторы и код",
+    "apps": "Софт и заметки",
+}
+
 CATALOG = [
+    # 1. Личные файлы
     {
         "id": "documents",
+        "category": "personal",
         "name": "Документы (Documents)",
         "bundle_path": "01_Personal/Documents",
         "default": True,
         "paths": {"windows": "%USERPROFILE%\\Documents", "darwin": "~/Documents", "linux": "~/Documents"},
-        "exclude": [],
+        "exclude": ["desktop.ini"],
     },
     {
         "id": "desktop",
+        "category": "personal",
         "name": "Рабочий стол (Desktop)",
         "bundle_path": "01_Personal/Desktop",
         "default": True,
         "paths": {"windows": "%USERPROFILE%\\Desktop", "darwin": "~/Desktop", "linux": "~/Desktop"},
-        "exclude": ["*.lnk"],
+        "exclude": ["*.lnk", "desktop.ini"],
     },
     {
         "id": "downloads",
+        "category": "personal",
         "name": "Загрузки (Downloads)",
         "bundle_path": "01_Personal/Downloads",
         "default": True,
@@ -81,6 +115,7 @@ CATALOG = [
     },
     {
         "id": "pictures",
+        "category": "personal",
         "name": "Изображения и скриншоты",
         "bundle_path": "01_Personal/Pictures",
         "default": True,
@@ -88,8 +123,19 @@ CATALOG = [
         "exclude": [],
     },
     {
+        "id": "saved_games",
+        "category": "personal",
+        "name": "Сохранения игр Windows (Saved Games)",
+        "bundle_path": "01_Personal/Saved_Games",
+        "default": False,
+        "paths": {"windows": "%USERPROFILE%\\Saved Games"},
+        "exclude": [],
+    },
+    # 2. Браузеры
+    {
         "id": "chrome",
-        "name": "Google Chrome (закладки, история, профиль)",
+        "category": "browsers",
+        "name": "Google Chrome (все профили, закладки, история)",
         "bundle_path": "02_Browsers/Google_Chrome",
         "default": True,
         "paths": {
@@ -101,6 +147,7 @@ CATALOG = [
     },
     {
         "id": "firefox",
+        "category": "browsers",
         "name": "Mozilla Firefox (профиль + пароли key4.db)",
         "bundle_path": "02_Browsers/Firefox",
         "default": True,
@@ -112,7 +159,34 @@ CATALOG = [
         "exclude": ["cache2", "startupCache", "thumbnails", "minidumps"],
     },
     {
+        "id": "yandex",
+        "category": "browsers",
+        "name": "Яндекс Браузер (табло, закладки, история)",
+        "bundle_path": "02_Browsers/YandexBrowser",
+        "default": True,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Yandex\\YandexBrowser\\User Data",
+            "darwin": "~/Library/Application Support/Yandex/YandexBrowser",
+            "linux": "~/.config/yandex-browser",
+        },
+        "exclude": ["Crashpad"],
+    },
+    {
+        "id": "edge",
+        "category": "browsers",
+        "name": "Microsoft Edge (профили и коллекции)",
+        "bundle_path": "02_Browsers/Microsoft_Edge",
+        "default": True,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+            "darwin": "~/Library/Application Support/Microsoft Edge",
+            "linux": "~/.config/microsoft-edge",
+        },
+        "exclude": ["Crashpad"],
+    },
+    {
         "id": "brave",
+        "category": "browsers",
         "name": "Brave Browser",
         "bundle_path": "02_Browsers/Brave",
         "default": False,
@@ -124,39 +198,163 @@ CATALOG = [
         "exclude": ["Crashpad"],
     },
     {
-        "id": "edge",
-        "name": "Microsoft Edge",
-        "bundle_path": "02_Browsers/Microsoft_Edge",
+        "id": "opera",
+        "category": "browsers",
+        "name": "Opera / Opera GX",
+        "bundle_path": "02_Browsers/Opera",
         "default": False,
         "paths": {
-            "windows": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
-            "darwin": "~/Library/Application Support/Microsoft Edge",
-            "linux": "~/.config/microsoft-edge",
+            "windows": "%APPDATA%\\Opera Software",
+            "darwin": "~/Library/Application Support/com.operasoftware.Opera",
+            "linux": "~/.config/opera",
         },
         "exclude": ["Crashpad"],
     },
     {
-        "id": "yandex",
-        "name": "Яндекс Браузер",
-        "bundle_path": "02_Browsers/YandexBrowser",
+        "id": "vivaldi",
+        "category": "browsers",
+        "name": "Vivaldi (закладки и заметки)",
+        "bundle_path": "02_Browsers/Vivaldi",
         "default": False,
         "paths": {
-            "windows": "%LOCALAPPDATA%\\Yandex\\YandexBrowser\\User Data",
-            "darwin": "~/Library/Application Support/Yandex/YandexBrowser",
-            "linux": "~/.config/yandex-browser",
+            "windows": "%LOCALAPPDATA%\\Vivaldi\\User Data",
+            "darwin": "~/Library/Application Support/Vivaldi",
+            "linux": "~/.config/vivaldi",
         },
         "exclude": ["Crashpad"],
+    },
+    {
+        "id": "zen_browser",
+        "category": "browsers",
+        "name": "Zen Browser (пространства, закладки, пароли)",
+        "bundle_path": "02_Browsers/Zen",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\zen",
+            "darwin": "~/Library/Application Support/zen",
+            "linux": "~/.zen",
+        },
+        "exclude": ["cache2", "startupCache", "thumbnails"],
     },
     {
         "id": "safari",
+        "category": "browsers",
         "name": "Safari (macOS)",
         "bundle_path": "02_Browsers/Safari",
         "default": False,
         "paths": {"darwin": "~/Library/Safari"},
         "exclude": ["Favicon Cache", "Touch Icons Cache"],
     },
+    # 3. Нейросети и ИИ-агенты
+    {
+        "id": "codex_cli",
+        "category": "ai",
+        "name": "OpenAI Codex (сессии, история, AGENTS.md)",
+        "bundle_path": "08_AI_And_Agents/OpenAI_Codex",
+        "default": True,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.codex", "darwin": "~/.codex", "linux": "~/.codex"},
+        "exclude": ["tmp", "logs", "cache"],
+    },
+    {
+        "id": "cursor_ai",
+        "category": "ai",
+        "name": "Cursor IDE (чаты Composer/Agent + настройки)",
+        "bundle_path": "08_AI_And_Agents/Cursor_User",
+        "default": True,
+        "paths": {
+            "windows": "%APPDATA%\\Cursor\\User",
+            "darwin": "~/Library/Application Support/Cursor/User",
+            "linux": "~/.config/Cursor/User",
+        },
+        "exclude": ["globalStorage/state.vscdb.backup", "History"],
+    },
+    {
+        "id": "cursor_dotdir",
+        "category": "ai",
+        "name": "Cursor MCP и правила (~/.cursor)",
+        "bundle_path": "08_AI_And_Agents/Cursor_DotDir",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\.cursor", "darwin": "~/.cursor", "linux": "~/.cursor"},
+        "exclude": ["extensions/*.vsix", "cache"],
+    },
+    {
+        "id": "claude_code",
+        "category": "ai",
+        "name": "Claude Code CLI (~/.claude)",
+        "bundle_path": "08_AI_And_Agents/Claude_Code",
+        "default": True,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.claude", "darwin": "~/.claude", "linux": "~/.claude"},
+        "exclude": ["debug", "statsig", "todos"],
+    },
+    {
+        "id": "claude_desktop",
+        "category": "ai",
+        "name": "Claude Desktop (MCP-серверы и настройки)",
+        "bundle_path": "08_AI_And_Agents/Claude_Desktop",
+        "default": True,
+        "paths": {
+            "windows": "%APPDATA%\\Claude",
+            "darwin": "~/Library/Application Support/Claude",
+            "linux": "~/.config/Claude",
+        },
+        "exclude": ["Crashpad", "logs"],
+    },
+    {
+        "id": "gemini_cli",
+        "category": "ai",
+        "name": "Gemini CLI и агенты (~/.gemini)",
+        "bundle_path": "08_AI_And_Agents/Gemini_CLI",
+        "default": True,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.gemini", "darwin": "~/.gemini", "linux": "~/.gemini"},
+        "exclude": ["cache"],
+    },
+    {
+        "id": "windsurf_ai",
+        "category": "ai",
+        "name": "Windsurf / Codeium (~/.codeium)",
+        "bundle_path": "08_AI_And_Agents/Codeium_Windsurf",
+        "default": False,
+        "paths": {"windows": "%USERPROFILE%\\.codeium", "darwin": "~/.codeium", "linux": "~/.codeium"},
+        "exclude": ["database", "cache", "bin"],
+    },
+    {
+        "id": "lm_studio",
+        "category": "ai",
+        "name": "LM Studio (чаты и промпты, без весов .gguf)",
+        "bundle_path": "08_AI_And_Agents/LM_Studio",
+        "default": True,
+        "paths": {"windows": "%USERPROFILE%\\.lmstudio", "darwin": "~/.lmstudio", "linux": "~/.lmstudio"},
+        "exclude": ["models", "*.gguf", "*.bin", "*.safetensors", "*.onnx", "extensions/backends"],
+    },
+    {
+        "id": "ollama_meta",
+        "category": "ai",
+        "name": "Ollama (конфиги и список моделей, без blobs)",
+        "bundle_path": "08_AI_And_Agents/Ollama",
+        "default": False,
+        "paths": {"windows": "%USERPROFILE%\\.ollama", "darwin": "~/.ollama", "linux": "~/.ollama"},
+        "exclude": ["models/blobs", "blobs"],
+    },
+    {
+        "id": "local_ai_clients",
+        "category": "ai",
+        "name": "Cherry Studio (локальные AI-чаты и ассистенты)",
+        "bundle_path": "08_AI_And_Agents/CherryStudio",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\CherryStudio",
+            "darwin": "~/Library/Application Support/CherryStudio",
+            "linux": "~/.config/CherryStudio",
+        },
+        "exclude": ["logs"],
+    },
+    # 4. Ключи, сеть и терминал
     {
         "id": "ssh",
+        "category": "keys",
         "name": "SSH-ключи и config (~/.ssh)",
         "bundle_path": "03_Keys_And_Shell/ssh",
         "default": True,
@@ -166,7 +364,8 @@ CATALOG = [
     },
     {
         "id": "gnupg",
-        "name": "GPG-ключи (~/.gnupg)",
+        "category": "keys",
+        "name": "GPG / PGP ключи (~/.gnupg)",
         "bundle_path": "03_Keys_And_Shell/gnupg",
         "default": False,
         "preserve_permissions": True,
@@ -175,6 +374,7 @@ CATALOG = [
     },
     {
         "id": "gitconfig",
+        "category": "keys",
         "name": "Git конфигурация (.gitconfig)",
         "bundle_path": "03_Keys_And_Shell/git",
         "default": True,
@@ -183,7 +383,8 @@ CATALOG = [
     },
     {
         "id": "shell_rc",
-        "name": "Профили терминала (.zshrc / .bashrc / WinTerminal)",
+        "category": "keys",
+        "name": "Профили оболочки и терминала",
         "bundle_path": "03_Keys_And_Shell/terminal",
         "default": True,
         "paths": {
@@ -194,10 +395,34 @@ CATALOG = [
         "exclude": [],
     },
     {
+        "id": "shell_history",
+        "category": "keys",
+        "name": "История команд терминала (PowerShell / Bash / Zsh)",
+        "bundle_path": "03_Keys_And_Shell/shell_history",
+        "default": True,
+        "paths": {
+            "windows": "%APPDATA%\\Microsoft\\Windows\\PowerShell\\PSReadLine\\ConsoleHost_history.txt",
+            "darwin": "~/.zsh_history",
+            "linux": "~/.bash_history",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "linux_local_bin",
+        "category": "keys",
+        "name": "Личные скрипты (~/.local/bin)",
+        "bundle_path": "03_Keys_And_Shell/local_bin",
+        "default": True,
+        "preserve_permissions": True,
+        "paths": {"darwin": "~/.local/bin", "linux": "~/.local/bin"},
+        "exclude": [],
+    },
+    {
         "id": "vpn_configs",
+        "category": "keys",
         "name": "VPN-профили (OpenVPN)",
         "bundle_path": "03_Keys_And_Shell/vpn",
-        "default": False,
+        "default": True,
         "preserve_permissions": True,
         "paths": {
             "windows": "%USERPROFILE%\\OpenVPN\\config",
@@ -208,9 +433,10 @@ CATALOG = [
     },
     {
         "id": "hosts_file",
+        "category": "keys",
         "name": "Системный файл hosts",
         "bundle_path": "03_Keys_And_Shell/hosts",
-        "default": False,
+        "default": True,
         "paths": {
             "windows": "C:\\Windows\\System32\\drivers\\etc\\hosts",
             "darwin": "/etc/hosts",
@@ -219,8 +445,72 @@ CATALOG = [
         "exclude": [],
     },
     {
+        "id": "cloud_cli",
+        "category": "keys",
+        "name": "Kubernetes конфиги (~/.kube)",
+        "bundle_path": "03_Keys_And_Shell/cloud_cli",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.kube", "darwin": "~/.kube", "linux": "~/.kube"},
+        "exclude": ["cache", "http-cache"],
+    },
+    {
+        "id": "docker_config",
+        "category": "keys",
+        "name": "Docker CLI (~/.docker/config.json)",
+        "bundle_path": "03_Keys_And_Shell/docker",
+        "default": False,
+        "paths": {
+            "windows": "%USERPROFILE%\\.docker\\config.json",
+            "darwin": "~/.docker/config.json",
+            "linux": "~/.docker/config.json",
+        },
+        "exclude": [],
+    },
+    {
+        "id": "aws_cli",
+        "category": "keys",
+        "name": "AWS CLI (~/.aws)",
+        "bundle_path": "03_Keys_And_Shell/aws",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.aws", "darwin": "~/.aws", "linux": "~/.aws"},
+        "exclude": ["cli/cache"],
+    },
+    {
+        "id": "wsl_config",
+        "category": "keys",
+        "name": "WSL2 конфигурация (.wslconfig)",
+        "bundle_path": "03_Keys_And_Shell/wsl",
+        "default": False,
+        "paths": {"windows": "%USERPROFILE%\\.wslconfig"},
+        "exclude": [],
+    },
+    {
+        "id": "npm_pip_rc",
+        "category": "keys",
+        "name": "Конфиги реестров (.npmrc)",
+        "bundle_path": "03_Keys_And_Shell/pkg_auth",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%USERPROFILE%\\.npmrc", "darwin": "~/.npmrc", "linux": "~/.npmrc"},
+        "exclude": [],
+    },
+    {
+        "id": "rclone_cfg",
+        "category": "keys",
+        "name": "Rclone (облачные диски и S3/WebDAV)",
+        "bundle_path": "03_Keys_And_Shell/rclone",
+        "default": False,
+        "preserve_permissions": True,
+        "paths": {"windows": "%APPDATA%\\rclone", "darwin": "~/.config/rclone", "linux": "~/.config/rclone"},
+        "exclude": [],
+    },
+    # 5. Редакторы и IDE
+    {
         "id": "vscode",
-        "name": "Visual Studio Code (настройки + расширения)",
+        "category": "devtools",
+        "name": "Visual Studio Code (настройки и сниппеты)",
         "bundle_path": "04_IDE_And_Tools/VSCode",
         "default": True,
         "paths": {
@@ -228,22 +518,11 @@ CATALOG = [
             "darwin": "~/Library/Application Support/Code/User",
             "linux": "~/.config/Code/User",
         },
-        "exclude": ["workspaceStorage", "History"],
-    },
-    {
-        "id": "cursor",
-        "name": "Cursor IDE",
-        "bundle_path": "04_IDE_And_Tools/Cursor",
-        "default": False,
-        "paths": {
-            "windows": "%APPDATA%\\Cursor\\User",
-            "darwin": "~/Library/Application Support/Cursor/User",
-            "linux": "~/.config/Cursor/User",
-        },
-        "exclude": ["workspaceStorage", "History"],
+        "exclude": ["globalStorage/state.vscdb.backup", "workspaceStorage", "History"],
     },
     {
         "id": "jetbrains",
+        "category": "devtools",
         "name": "JetBrains IDEs (IntelliJ, PyCharm, WebStorm)",
         "bundle_path": "04_IDE_And_Tools/JetBrains",
         "default": False,
@@ -252,11 +531,21 @@ CATALOG = [
             "darwin": "~/Library/Application Support/JetBrains",
             "linux": "~/.config/JetBrains",
         },
-        "exclude": ["caches", "log"],
+        "exclude": ["caches", "log", "plugins/*.zip"],
+    },
+    {
+        "id": "nvim",
+        "category": "devtools",
+        "name": "Neovim / Vim конфигурация",
+        "bundle_path": "04_IDE_And_Tools/nvim",
+        "default": False,
+        "paths": {"windows": "%LOCALAPPDATA%\\nvim", "darwin": "~/.config/nvim", "linux": "~/.config/nvim"},
+        "exclude": [],
     },
     {
         "id": "obsidian",
-        "name": "Obsidian (настройки)",
+        "category": "devtools",
+        "name": "Obsidian (настройки и список хранилищ)",
         "bundle_path": "04_IDE_And_Tools/Obsidian",
         "default": False,
         "paths": {
@@ -268,7 +557,8 @@ CATALOG = [
     },
     {
         "id": "postman",
-        "name": "Postman (коллекции)",
+        "category": "devtools",
+        "name": "Postman (коллекции и окружения)",
         "bundle_path": "04_IDE_And_Tools/Postman",
         "default": False,
         "paths": {
@@ -279,8 +569,34 @@ CATALOG = [
         "exclude": ["logs"],
     },
     {
+        "id": "termius",
+        "category": "devtools",
+        "name": "Termius (SSH-хосты и сниппеты)",
+        "bundle_path": "04_IDE_And_Tools/Termius",
+        "default": False,
+        "paths": {
+            "windows": "%APPDATA%\\Termius",
+            "darwin": "~/Library/Application Support/Termius",
+            "linux": "~/.config/Termius",
+        },
+        "exclude": [],
+    },
+    # 6. Мессенджеры, заметки и софт
+    {
+        "id": "sticky_notes",
+        "category": "apps",
+        "name": "Записки Windows (Sticky Notes + экспорт .txt)",
+        "bundle_path": "05_Apps/Windows_Sticky_Notes",
+        "default": True,
+        "paths": {
+            "windows": "%LOCALAPPDATA%\\Packages\\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\\LocalState",
+        },
+        "exclude": [],
+    },
+    {
         "id": "telegram",
-        "name": "Telegram Desktop (tdata — активная сессия)",
+        "category": "apps",
+        "name": "Telegram Desktop (сессия tdata)",
         "bundle_path": "05_Apps/Telegram",
         "default": True,
         "paths": {
@@ -292,6 +608,7 @@ CATALOG = [
     },
     {
         "id": "discord",
+        "category": "apps",
         "name": "Discord (настройки и бинды)",
         "bundle_path": "05_Apps/Discord",
         "default": False,
@@ -304,18 +621,16 @@ CATALOG = [
     },
     {
         "id": "thunderbird",
+        "category": "apps",
         "name": "Mozilla Thunderbird (почта)",
         "bundle_path": "05_Apps/Thunderbird",
         "default": False,
-        "paths": {
-            "windows": "%APPDATA%\\Thunderbird",
-            "darwin": "~/Library/Thunderbird",
-            "linux": "~/.thunderbird",
-        },
+        "paths": {"windows": "%APPDATA%\\Thunderbird", "darwin": "~/Library/Thunderbird", "linux": "~/.thunderbird"},
         "exclude": ["cache2", "startupCache"],
     },
     {
         "id": "obs",
+        "category": "apps",
         "name": "OBS Studio (сцены и профили)",
         "bundle_path": "05_Apps/OBS_Studio",
         "default": False,
@@ -324,10 +639,11 @@ CATALOG = [
             "darwin": "~/Library/Application Support/obs-studio",
             "linux": "~/.config/obs-studio",
         },
-        "exclude": ["logs", "crashes"],
+        "exclude": ["logs", "crashes", "profiler_data"],
     },
     {
         "id": "dbeaver",
+        "category": "apps",
         "name": "DBeaver (подключения к БД)",
         "bundle_path": "05_Apps/DBeaver",
         "default": False,
@@ -336,10 +652,20 @@ CATALOG = [
             "darwin": "~/Library/DBeaverData/workspace6",
             "linux": "~/.local/share/DBeaverData/workspace6",
         },
+        "exclude": [".metadata/.plugins/org.eclipse.core.resources/.history"],
+    },
+    {
+        "id": "filezilla",
+        "category": "apps",
+        "name": "FileZilla (менеджер сайтов)",
+        "bundle_path": "05_Apps/FileZilla",
+        "default": False,
+        "paths": {"windows": "%APPDATA%\\FileZilla", "darwin": "~/.config/filezilla", "linux": "~/.config/filezilla"},
         "exclude": [],
     },
     {
         "id": "steam_userdata",
+        "category": "apps",
         "name": "Steam (сохранения игр userdata)",
         "bundle_path": "05_Apps/Steam_userdata",
         "default": False,
@@ -352,6 +678,7 @@ CATALOG = [
     },
     {
         "id": "fonts",
+        "category": "apps",
         "name": "Пользовательские шрифты",
         "bundle_path": "05_Apps/Fonts",
         "default": True,
@@ -362,66 +689,9 @@ CATALOG = [
         },
         "exclude": [],
     },
-    {
-        "id": "aws_cli",
-        "name": "AWS CLI (~/.aws)",
-        "bundle_path": "03_Keys_And_Shell/aws",
-        "default": False,
-        "preserve_permissions": True,
-        "paths": {"windows": "%USERPROFILE%\\.aws", "darwin": "~/.aws", "linux": "~/.aws"},
-        "exclude": ["cli/cache"],
-    },
-    {
-        "id": "wsl_config",
-        "name": "WSL2 конфигурация (.wslconfig)",
-        "bundle_path": "03_Keys_And_Shell/wsl",
-        "default": False,
-        "paths": {"windows": "%USERPROFILE%\\.wslconfig"},
-        "exclude": [],
-    },
-    {
-        "id": "cloud_cli",
-        "name": "Kubernetes конфиги (~/.kube)",
-        "bundle_path": "03_Keys_And_Shell/cloud_cli",
-        "default": False,
-        "preserve_permissions": True,
-        "paths": {"windows": "%USERPROFILE%\\.kube", "darwin": "~/.kube", "linux": "~/.kube"},
-        "exclude": ["cache", "http-cache"],
-    },
-    {
-        "id": "docker_config",
-        "name": "Docker CLI (~/.docker/config.json)",
-        "bundle_path": "03_Keys_And_Shell/docker",
-        "default": False,
-        "paths": {
-            "windows": "%USERPROFILE%\\.docker\\config.json",
-            "darwin": "~/.docker/config.json",
-            "linux": "~/.docker/config.json",
-        },
-        "exclude": [],
-    },
-    {
-        "id": "npm_pip_rc",
-        "name": "Конфиги реестров (.npmrc)",
-        "bundle_path": "03_Keys_And_Shell/pkg_auth",
-        "default": False,
-        "preserve_permissions": True,
-        "paths": {"windows": "%USERPROFILE%\\.npmrc", "darwin": "~/.npmrc", "linux": "~/.npmrc"},
-        "exclude": [],
-    },
-    {
-        "id": "nvim",
-        "name": "Neovim / Vim конфигурация",
-        "bundle_path": "04_IDE_And_Tools/nvim",
-        "default": False,
-        "paths": {
-            "windows": "%LOCALAPPDATA%\\nvim",
-            "darwin": "~/.config/nvim",
-            "linux": "~/.config/nvim",
-        },
-        "exclude": [],
-    },
 ]
+
+CATALOG_BY_ID = {item["id"]: item for item in CATALOG}
 
 
 def _derive_keys(password: str, salt: bytes) -> tuple[bytes, bytes]:
@@ -447,7 +717,8 @@ def encrypt_file_kovcheg(src_path: Path, dst_path: Path, password: str) -> None:
     salt = os.urandom(16)
     nonce = os.urandom(16)
     enc_key, mac_key = _derive_keys(password, salt)
-    ciphertext = _xor_keystream(enc_key, nonce, src_path.read_bytes())
+    plaintext = src_path.read_bytes()
+    ciphertext = _xor_keystream(enc_key, nonce, plaintext)
     mac = hmac.new(mac_key, MAGIC_HEADER + salt + nonce + ciphertext, hashlib.sha256).digest()
     dst_path.write_bytes(MAGIC_HEADER + salt + nonce + mac + ciphertext)
 
@@ -455,8 +726,11 @@ def encrypt_file_kovcheg(src_path: Path, dst_path: Path, password: str) -> None:
 def decrypt_file_kovcheg(enc_path: Path, dst_path: Path, password: str) -> None:
     blob = enc_path.read_bytes()
     if len(blob) < 72 or blob[:8] != MAGIC_HEADER:
-        raise ValueError("Файл не является корректным шифроархивом Ковчег (.kovcheg)")
-    salt, nonce, expected_mac, ciphertext = blob[8:24], blob[24:40], blob[40:72], blob[72:]
+        raise ValueError("Файл не является корректным архивом .kovcheg")
+    salt = blob[8:24]
+    nonce = blob[24:40]
+    expected_mac = blob[40:72]
+    ciphertext = blob[72:]
     enc_key, mac_key = _derive_keys(password, salt)
     actual_mac = hmac.new(mac_key, MAGIC_HEADER + salt + nonce + ciphertext, hashlib.sha256).digest()
     if not hmac.compare_digest(expected_mac, actual_mac):
@@ -468,17 +742,22 @@ def expand_src(raw: str) -> Path:
     return Path(os.path.expanduser(os.path.expandvars(raw)))
 
 
-def expand_dst(raw: str) -> Path:
+def expand_dst(raw: str, entry_id: str | None = None) -> Path:
     sys_name = platform.system().lower()
+    sys_key = sys_name if sys_name in ("windows", "darwin", "linux") else "linux"
+    if entry_id and entry_id in CATALOG_BY_ID:
+        native_path = CATALOG_BY_ID[entry_id]["paths"].get(sys_key)
+        if native_path:
+            return expand_src(native_path)
     expanded = raw
-    if sys_name == "windows":
+    if sys_key == "windows":
         expanded = os.path.expandvars(expanded)
         if expanded.startswith("~/") or expanded == "~":
             expanded = str(Path.home() / expanded[2:])
     else:
         home = str(Path.home())
         expanded = expanded.replace("%USERPROFILE%", home)
-        if sys_name == "darwin":
+        if sys_key == "darwin":
             expanded = expanded.replace("%APPDATA%", f"{home}/Library/Application Support")
             expanded = expanded.replace("%LOCALAPPDATA%", f"{home}/Library/Application Support")
         else:
@@ -514,6 +793,35 @@ def is_kovcheg_bundle_dir(path: Path) -> bool:
         return '"schema_version"' in head and '"bundle_name"' in head
     except OSError:
         return False
+
+
+def _run_quiet(cmd: list[str], timeout: int = 25) -> subprocess.CompletedProcess:
+    kwargs: dict = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "ignore",
+        "check": False,
+        "timeout": timeout,
+    }
+    if platform.system().lower() == "windows":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        return subprocess.run(cmd, **kwargs)
+    except Exception:
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return "0 Б"
+    units = ("Б", "КБ", "МБ", "ГБ")
+    val = float(num_bytes)
+    idx = 0
+    while val >= 1024.0 and idx < len(units) - 1:
+        val /= 1024.0
+        idx += 1
+    return f"{val:.0f} {units[idx]}" if idx == 0 else f"{val:.1f} {units[idx]}"
 
 
 def _normalize_app_name(name: str) -> str:
@@ -578,16 +886,12 @@ def collect_human_apps() -> list[dict]:
                     continue
         except ImportError:
             pass
-
     elif sys_name == "darwin":
-        app_roots = [Path("/Applications"), Path.home() / "Applications"]
-        for root in app_roots:
+        for root in (Path("/Applications"), Path.home() / "Applications"):
             if not root.exists():
                 continue
-            candidates = list(root.glob("*.app")) + list(root.glob("Utilities/*.app"))
-            for app_dir in candidates:
-                app_name = app_dir.stem
-                app_ver = ""
+            for app_dir in list(root.glob("*.app")) + list(root.glob("Utilities/*.app")):
+                app_name, app_ver = app_dir.stem, ""
                 plist_path = app_dir / "Contents" / "Info.plist"
                 if plist_path.exists():
                     try:
@@ -600,11 +904,10 @@ def collect_human_apps() -> list[dict]:
                 add_app(app_name, app_ver, "", "Applications")
         if shutil.which("brew"):
             for flag in ("--cask", "--formula"):
-                res = subprocess.run(["brew", "list", flag], capture_output=True, text=True, check=False)
+                res = _run_quiet(["brew", "list", flag])
                 for line in res.stdout.splitlines():
                     if line.strip():
                         add_app(line.strip(), "", "", f"Homebrew ({flag.lstrip('-')})")
-
     else:
         desktop_dirs = [
             Path("/usr/share/applications"),
@@ -620,21 +923,16 @@ def collect_human_apps() -> list[dict]:
                     raw = df.read_text(encoding="utf-8", errors="ignore")
                 except OSError:
                     continue
-                in_entry = False
-                name_val = ""
-                comment_val = ""
-                no_display = False
+                in_entry, name_val, comment_val, no_display = False, "", "", False
                 for line in raw.splitlines():
                     s = line.strip()
                     if s.startswith("["):
-                        in_entry = (s == "[Desktop Entry]")
+                        in_entry = s == "[Desktop Entry]"
                         continue
                     if not in_entry or "=" not in s:
                         continue
                     k, v = s.split("=", 1)
-                    if k == "NoDisplay" and v.lower() == "true":
-                        no_display = True
-                    elif k == "Hidden" and v.lower() == "true":
+                    if k in ("NoDisplay", "Hidden") and v.lower() == "true":
                         no_display = True
                     elif k == "Name" and not name_val:
                         name_val = v.strip()
@@ -642,16 +940,14 @@ def collect_human_apps() -> list[dict]:
                         comment_val = v.strip()
                 if name_val and not no_display:
                     add_app(name_val, "", comment_val, "Desktop App")
-
         if shutil.which("flatpak"):
-            res = subprocess.run(["flatpak", "list", "--app", "--columns=name,version"], capture_output=True, text=True, check=False)
+            res = _run_quiet(["flatpak", "list", "--app", "--columns=name,version"])
             for line in res.stdout.splitlines():
                 parts = [p.strip() for p in line.split("\t") if p.strip()]
                 if parts:
                     add_app(parts[0], parts[1] if len(parts) > 1 else "", "", "Flatpak")
-
         if shutil.which("snap"):
-            res = subprocess.run(["snap", "list"], capture_output=True, text=True, check=False)
+            res = _run_quiet(["snap", "list"])
             for idx, line in enumerate(res.stdout.splitlines()):
                 if idx == 0 or not line.strip():
                     continue
@@ -662,7 +958,7 @@ def collect_human_apps() -> list[dict]:
     return sorted(apps_by_key.values(), key=lambda x: x["name"].lower())
 
 
-def export_human_apps_report(bundle_dir: Path) -> list[str]:
+def export_human_apps_report(bundle_dir: Path) -> tuple[list[str], list[dict]]:
     pkg_dir = bundle_dir / "06_System_Packages"
     pkg_dir.mkdir(parents=True, exist_ok=True)
     apps = collect_human_apps()
@@ -671,15 +967,14 @@ def export_human_apps_report(bundle_dir: Path) -> list[str]:
     os_label = f"{platform.system()} {platform.release()}"
 
     payload = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "hostname": host,
         "source_os": os_label,
         "total_apps": len(apps),
         "apps": apps,
     }
-    json_path = pkg_dir / "installed_apps.json"
-    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    (pkg_dir / "installed_apps.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     lines = [
         f"СПИСОК УСТАНОВЛЕННЫХ ПРОГРАММ — {host} ({os_label})",
@@ -691,8 +986,7 @@ def export_human_apps_report(bundle_dir: Path) -> list[str]:
         ver = f" v{app['version']}" if app.get("version") else ""
         pub = f" — {app['publisher']}" if app.get("publisher") else ""
         lines.append(f"{idx:>3}. {app['name']}{ver}{pub}")
-    txt_path = pkg_dir / "МОИ_ПРОГРАММЫ.txt"
-    txt_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (pkg_dir / "МОИ_ПРОГРАММЫ.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     rows_html = []
     for idx, app in enumerate(apps, start=1):
@@ -704,12 +998,9 @@ def export_human_apps_report(bundle_dir: Path) -> list[str]:
             f'<span class="name">{nm}</span><span class="meta">{vr}</span><span class="pub">{pb}</span></label>'
         )
     html_doc = f"""<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<title>Мои программы — {html.escape(host)}</title>
+<html lang="ru"><head><meta charset="utf-8"><title>Мои программы — {html.escape(host)}</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; max-width: 900px; margin: 32px auto; padding: 0 16px; }}
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #0f172a; max-width: 920px; margin: 32px auto; padding: 0 16px; }}
   .head {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 16px; }}
   h1 {{ margin: 0 0 6px; font-size: 20px; }}
   .sub {{ color: #475569; font-size: 13px; margin: 0 0 14px; }}
@@ -722,60 +1013,34 @@ def export_human_apps_report(bundle_dir: Path) -> list[str]:
   .row.done .name {{ text-decoration: line-through; color: #94a3b8; }}
   .meta {{ font-family: monospace; color: #475569; font-size: 12px; text-align: right; }}
   .pub {{ color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-</style>
-</head>
-<body>
+</style></head><body>
 <div class="head">
-  <h1>Чек-лист программ для переустановки ({html.escape(host)})</h1>
-  <p class="sub">Собрано: {html.escape(created_at)} · ОС: {html.escape(os_label)} · 100% оффлайн-чек-лист (прогресс сохраняется в браузере)</p>
-  <div class="bar">
-    <input id="q" type="search" placeholder="Поиск программы...">
-    <span class="stat" id="stat">Отмечено: 0 из {len(apps)}</span>
-  </div>
+  <h1>Чек-лист программ ({html.escape(host)})</h1>
+  <p class="sub">Собрано: {html.escape(created_at)} · ОС: {html.escape(os_label)} · 100% оффлайн (отметки сохраняются в браузере)</p>
+  <div class="bar"><input id="q" type="search" placeholder="Поиск программы..."><span class="stat" id="stat">Отмечено: 0 из {len(apps)}</span></div>
 </div>
-<div class="list" id="list">{''.join(rows_html)}</div>
+<div class="list">{''.join(rows_html)}</div>
 <script>
-const key = 'kovcheg_apps_{html.escape(host)}_{len(apps)}';
-const saved = JSON.parse(localStorage.getItem(key) || '{{}}');
-const boxes = [...document.querySelectorAll('input[type=checkbox]')];
-function update() {{
-  let done = 0;
-  boxes.forEach(b => {{
-    const row = b.closest('.row');
-    row.classList.toggle('done', b.checked);
-    if (b.checked) done++;
-  }});
-  document.getElementById('stat').textContent = 'Отмечено: ' + done + ' из ' + boxes.length;
-}}
-boxes.forEach(b => {{
-  b.checked = !!saved[b.dataset.idx];
-  b.addEventListener('change', () => {{ saved[b.dataset.idx] = b.checked; localStorage.setItem(key, JSON.stringify(saved)); update(); }});
-}});
-document.getElementById('q').addEventListener('input', e => {{
-  const v = e.target.value.trim().toLowerCase();
-  document.querySelectorAll('.row').forEach(r => {{ r.style.display = !v || r.dataset.name.includes(v) ? 'grid' : 'none'; }});
-}});
-update();
-</script>
-</body>
-</html>"""
-    html_path = pkg_dir / "МОИ_ПРОГРАММЫ.html"
-    html_path.write_text(html_doc, encoding="utf-8")
+const key='kovcheg_apps_{html.escape(host)}_{len(apps)}',saved=JSON.parse(localStorage.getItem(key)||'{{}}'),boxes=[...document.querySelectorAll('input[type=checkbox]')];
+function upd(){{let d=0;boxes.forEach(b=>{{b.closest('.row').classList.toggle('done',b.checked);if(b.checked)d++;}});document.getElementById('stat').textContent='Отмечено: '+d+' из '+boxes.length;}}
+boxes.forEach(b=>{{b.checked=!!saved[b.dataset.idx];b.addEventListener('change',()=>{{saved[b.dataset.idx]=b.checked;localStorage.setItem(key,JSON.stringify(saved));upd();}});}});
+document.getElementById('q').addEventListener('input',e=>{{const v=e.target.value.trim().toLowerCase();document.querySelectorAll('.row').forEach(r=>{{r.style.display=!v||r.dataset.name.includes(v)?'grid':'none';}});}});
+upd();
+</script></body></html>"""
+    (pkg_dir / "МОИ_ПРОГРАММЫ.html").write_text(html_doc, encoding="utf-8")
 
     return [
         "06_System_Packages/МОИ_ПРОГРАММЫ.txt",
         "06_System_Packages/МОИ_ПРОГРАММЫ.html",
         "06_System_Packages/installed_apps.json",
-    ]
+    ], apps
 
 
 def compare_installed_apps(old_apps: list[dict]) -> tuple[list[dict], list[dict]]:
     current_apps = collect_human_apps()
     current_keys = {_normalize_app_name(a["name"]) for a in current_apps if _normalize_app_name(a["name"])}
     current_raw = {a["name"].lower().strip() for a in current_apps}
-
-    missing: list[dict] = []
-    installed: list[dict] = []
+    missing, installed = [], []
     for app in old_apps:
         raw = (app.get("name") or "").lower().strip()
         norm = _normalize_app_name(app.get("name") or "")
@@ -786,23 +1051,653 @@ def compare_installed_apps(old_apps: list[dict]) -> tuple[list[dict], list[dict]
     return missing, installed
 
 
-def _run_quiet(cmd: list[str]) -> subprocess.CompletedProcess:
-    kwargs: dict = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "ignore",
-        "check": False,
-    }
+# --- v2.0: Readable Cross-OS Browser Bookmarks & Top History Exporter ---
+
+def _extract_chromium_bookmarks(node: dict, folder_path: str, browser_label: str, out: list[dict]) -> None:
+    ntype = node.get("type")
+    if ntype == "url":
+        url = node.get("url", "")
+        name = node.get("name") or url
+        if url.startswith(("http://", "https://")):
+            out.append({"browser": browser_label, "folder": folder_path, "title": name, "url": url})
+    elif "children" in node:
+        sub = f"{folder_path} / {node.get('name', '')}".strip(" /")
+        for child in node.get("children", []):
+            _extract_chromium_bookmarks(child, sub, browser_label, out)
+
+
+def export_browser_treasures(bundle_dir: Path) -> list[str]:
+    """Parses bookmarks & top history across installed Chromium and Firefox/Zen browsers into universal HTML."""
+    sys_key = platform.system().lower()
+    if sys_key not in ("windows", "darwin", "linux"):
+        sys_key = "linux"
+
+    chromium_ids = ("chrome", "yandex", "edge", "brave", "opera", "vivaldi")
+    firefox_ids = ("firefox", "zen_browser")
+
+    bookmarks: list[dict] = []
+    history_rows: list[dict] = []
+
+    for cid in chromium_ids:
+        item = CATALOG_BY_ID.get(cid)
+        if not item or sys_key not in item["paths"]:
+            continue
+        root = expand_src(item["paths"][sys_key])
+        if not root.exists():
+            continue
+        profile_dirs = [p for p in [root, root / "Default"] if p.exists()]
+        profile_dirs.extend([p for p in root.glob("Profile *") if p.is_dir()])
+        seen_profiles: set[Path] = set()
+        for pdir in profile_dirs:
+            rp = pdir.resolve()
+            if rp in seen_profiles:
+                continue
+            seen_profiles.add(rp)
+            label = f"{item['name'].split(' (')[0]} ({pdir.name})"
+            bm_file = pdir / "Bookmarks"
+            if bm_file.is_file():
+                try:
+                    data = json.loads(bm_file.read_text(encoding="utf-8", errors="ignore"))
+                    for _, rnode in (data.get("roots") or {}).items():
+                        if isinstance(rnode, dict):
+                            _extract_chromium_bookmarks(rnode, "", label, bookmarks)
+                except Exception:
+                    pass
+            hist_file = pdir / "History"
+            if hist_file.is_file():
+                try:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=".sqlite") as tf:
+                        tmp_db = Path(tf.name)
+                    shutil.copy2(hist_file, tmp_db)
+                    conn = sqlite3.connect(str(tmp_db))
+                    cur = conn.cursor()
+                    for url, title, visits in cur.execute(
+                        "SELECT url, title, visit_count FROM urls WHERE url LIKE 'http%' ORDER BY visit_count DESC, last_visit_time DESC LIMIT 120"
+                    ):
+                        history_rows.append({"browser": label, "url": url, "title": title or url, "visits": int(visits or 0)})
+                    conn.close()
+                    tmp_db.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+    for fid in firefox_ids:
+        item = CATALOG_BY_ID.get(fid)
+        if not item or sys_key not in item["paths"]:
+            continue
+        root = expand_src(item["paths"][sys_key])
+        if not root.exists():
+            continue
+        for places in list(root.glob("**/places.sqlite"))[:4]:
+            label = f"{item['name'].split(' (')[0]} ({places.parent.name})"
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".sqlite") as tf:
+                    tmp_db = Path(tf.name)
+                shutil.copy2(places, tmp_db)
+                conn = sqlite3.connect(str(tmp_db))
+                cur = conn.cursor()
+                for title, url in cur.execute(
+                    "SELECT COALESCE(b.title, p.title, p.url), p.url FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id WHERE p.url LIKE 'http%' LIMIT 1500"
+                ):
+                    bookmarks.append({"browser": label, "folder": label, "title": title or url, "url": url})
+                for url, title, visits in cur.execute(
+                    "SELECT url, title, visit_count FROM moz_places WHERE url LIKE 'http%' ORDER BY visit_count DESC LIMIT 120"
+                ):
+                    history_rows.append({"browser": label, "url": url, "title": title or url, "visits": int(visits or 0)})
+                conn.close()
+                tmp_db.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    if not bookmarks and not history_rows:
+        return []
+
+    out_dir = bundle_dir / "02_Browsers"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    exported: list[str] = []
+
+    if bookmarks:
+        seen_urls: set[tuple[str, str]] = set()
+        unique_bm = []
+        for bm in bookmarks:
+            key = (bm["browser"], bm["url"])
+            if key not in seen_urls:
+                seen_urls.add(key)
+                unique_bm.append(bm)
+        # Standard Netscape Bookmark Format (imports into Chrome, Firefox, Brave, Vivaldi, Edge on Linux!)
+        by_browser: dict[str, list[dict]] = {}
+        for bm in unique_bm:
+            by_browser.setdefault(bm["browser"], []).append(bm)
+        parts = [
+            "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+            '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+            "<TITLE>Все закладки (Ковчег 2.0)</TITLE>",
+            "<H1>Закладки из всех браузеров (импортируйте в любой браузер на Linux/Windows/macOS)</H1>",
+            "<DL><p>",
+        ]
+        for bname, items in by_browser.items():
+            parts.append(f"  <DT><H3>{html.escape(bname)}</H3>")
+            parts.append("  <DL><p>")
+            for bm in items:
+                parts.append(f'    <DT><A HREF="{html.escape(bm["url"])}">{html.escape(bm["title"])}</A>')
+            parts.append("  </DL><p>")
+        parts.append("</DL><p>")
+        (out_dir / "ВСЕ_ЗАКЛАДКИ.html").write_text("\n".join(parts) + "\n", encoding="utf-8")
+        exported.append("02_Browsers/ВСЕ_ЗАКЛАДКИ.html")
+
+    if history_rows:
+        history_rows.sort(key=lambda x: x["visits"], reverse=True)
+        dedup_hist = []
+        seen_h: set[str] = set()
+        for row in history_rows:
+            if row["url"] not in seen_h:
+                seen_h.add(row["url"])
+                dedup_hist.append(row)
+        rows_markup = "".join(
+            f'<a class="r" data-s="{html.escape((r["title"] + " " + r["url"]).lower())}" href="{html.escape(r["url"])}" target="_blank">'
+            f'<span class="t">{html.escape(r["title"])}</span><span class="u">{html.escape(r["url"])}</span>'
+            f'<span class="b">{html.escape(r["browser"])} · {r["visits"]} визитов</span></a>'
+            for r in dedup_hist[:500]
+        )
+        hist_html = f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Частые сайты и история (Ковчег 2.0)</title>
+<style>body{{font-family:system-ui,sans-serif;background:#f4f6f9;color:#0f172a;max-width:960px;margin:28px auto;padding:0 16px}}
+.card{{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:14px}}
+input{{width:100%;max-width:380px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}}
+.r{{display:block;padding:10px 14px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}}
+.r:hover{{background:#f8fafc}}.t{{display:block;font-weight:600;font-size:13px}}.u{{display:block;font-family:monospace;font-size:11px;color:#2563eb;word-break:break-all}}
+.b{{display:block;font-size:11px;color:#64748b;margin-top:2px}}</style></head><body>
+<div class="card"><h2 style="margin:0 0 8px">Топ посещаемых сайтов со старого ПК ({len(dedup_hist[:500])})</h2>
+<input id="q" type="search" placeholder="Найти сайт, нейросеть или сервис..."></div>
+<div class="card" style="padding:0;overflow:hidden">{rows_markup}</div>
+<script>document.getElementById('q').addEventListener('input',e=>{{const v=e.target.value.trim().toLowerCase();document.querySelectorAll('.r').forEach(r=>r.style.display=!v||r.dataset.s.includes(v)?'block':'none');}});</script></body></html>"""
+        (out_dir / "ИСТОРИЯ_И_САЙТЫ.html").write_text(hist_html, encoding="utf-8")
+        exported.append("02_Browsers/ИСТОРИЯ_И_САЙТЫ.html")
+
+    return exported
+
+
+# --- v2.0: Hidden OS Treasures (Wi-Fi passwords, ENV vars, Windows Sticky Notes, Linux /etc snapshot) ---
+
+def export_hidden_treasures(bundle_dir: Path) -> list[str]:
+    sys_name = platform.system().lower()
+    exported: list[str] = []
+
+    # 1. User Environment Variables (saves API keys, custom PATH, etc.)
+    keys_dir = bundle_dir / "03_Keys_And_Shell"
+    keys_dir.mkdir(parents=True, exist_ok=True)
+    env_lines = [
+        f"ПЕРЕМЕННЫЕ СРЕДЫ ПОЛЬЗОВАТЕЛЯ — {socket.gethostname()} ({platform.system()})",
+        f"Дата: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        "=" * 72,
+        "",
+    ]
+    if sys_name == "windows":
+        try:
+            import winreg  # type: ignore
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
+                count = winreg.QueryInfoKey(key)[1]
+                for i in range(count):
+                    k, v, _ = winreg.EnumValue(key, i)
+                    env_lines.append(f"{k}={v}")
+        except Exception:
+            for k in sorted(os.environ):
+                env_lines.append(f"{k}={os.environ[k]}")
+    else:
+        for k in sorted(os.environ):
+            env_lines.append(f"{k}={os.environ[k]}")
+    (keys_dir / "ПЕРЕМЕННЫЕ_СРЕДЫ.txt").write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+    exported.append("03_Keys_And_Shell/ПЕРЕМЕННЫЕ_СРЕДЫ.txt")
+
+    # 2. Windows-specific: Wi-Fi Passwords + Sticky Notes plain text
+    if sys_name == "windows":
+        if shutil.which("netsh"):
+            res = _run_quiet(["netsh", "wlan", "show", "profiles"])
+            profiles = re.findall(r":\s*(.+)$", res.stdout, flags=re.MULTILINE)
+            wifi_lines = ["СОХРАНЁННЫЕ СЕТИ WI-FI И ПАРОЛИ (Windows)", "=" * 60, ""]
+            found_any = False
+            for prof in profiles:
+                pname = prof.strip()
+                if not pname or pname.lower().startswith(("profiles on", "профили")):
+                    continue
+                det = _run_quiet(["netsh", "wlan", "show", "profile", f"name={pname}", "key=clear"])
+                pwd_match = re.search(r"(?:Key Content|Содержимое ключа)\s*:\s*(.+)", det.stdout)
+                pwd = pwd_match.group(1).strip() if pwd_match else "(открытая сеть или недоступно)"
+                wifi_lines.append(f"SSID: {pname}  |  Пароль: {pwd}")
+                found_any = True
+            if found_any:
+                (keys_dir / "WIFI_ПАРОЛИ.txt").write_text("\n".join(wifi_lines) + "\n", encoding="utf-8")
+                exported.append("03_Keys_And_Shell/WIFI_ПАРОЛИ.txt")
+
+        plum = expand_src(r"%LOCALAPPDATA%\Packages\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\LocalState\plum.sqlite")
+        if plum.is_file():
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".sqlite") as tf:
+                    tmp_db = Path(tf.name)
+                shutil.copy2(plum, tmp_db)
+                conn = sqlite3.connect(str(tmp_db))
+                cur = conn.cursor()
+                notes_out = ["ЗАПИСКИ WINDOWS (Sticky Notes)", "=" * 60, ""]
+                idx = 0
+                for (text,) in cur.execute("SELECT Text FROM Note WHERE Text IS NOT NULL ORDER BY UpdatedAt DESC"):
+                    cleaned = re.sub(r"\\id=[0-9a-fA-F-]+\s*", "", str(text)).strip()
+                    if cleaned:
+                        idx += 1
+                        notes_out.append(f"--- Записка #{idx} ---")
+                        notes_out.append(cleaned)
+                        notes_out.append("")
+                conn.close()
+                tmp_db.unlink(missing_ok=True)
+                if idx > 0:
+                    apps_dir = bundle_dir / "05_Apps"
+                    apps_dir.mkdir(parents=True, exist_ok=True)
+                    (apps_dir / "ЗАПИСКИ_WINDOWS.txt").write_text("\n".join(notes_out), encoding="utf-8")
+                    exported.append("05_Apps/ЗАПИСКИ_WINDOWS.txt")
+            except Exception:
+                pass
+
+    # 3. Linux-specific: Readable /etc & system config snapshot + extra shell histories
+    elif sys_name == "linux":
+        pkg_dir = bundle_dir / "06_System_Packages"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        snap = [f"СНИМОК СИСТЕМЫ LINUX — {socket.gethostname()}", "=" * 72, ""]
+        for title, path_str in [
+            ("OS Release (/etc/os-release)", "/etc/os-release"),
+            ("Точки монтирования (/etc/fstab)", "/etc/fstab"),
+            ("Локальные хосты (/etc/hosts)", "/etc/hosts"),
+            ("Системный crontab (/etc/crontab)", "/etc/crontab"),
+        ]:
+            p = Path(path_str)
+            if p.is_file():
+                try:
+                    snap.append(f"### {title}")
+                    snap.append(p.read_text(encoding="utf-8", errors="ignore").strip())
+                    snap.append("")
+                except OSError:
+                    pass
+        sysd = Path("/etc/systemd/system")
+        if sysd.is_dir():
+            svcs = sorted(x.name for x in sysd.glob("*.service"))
+            if svcs:
+                snap.append("### Пользовательские сервисы (/etc/systemd/system)")
+                snap.extend(f"  - {s}" for s in svcs)
+                snap.append("")
+        (pkg_dir / "linux_system_snapshot.txt").write_text("\n".join(snap) + "\n", encoding="utf-8")
+        exported.append("06_System_Packages/linux_system_snapshot.txt")
+
+        # Also copy zsh/fish history if user uses them alongside bash
+        hist_dir = keys_dir / "shell_history"
+        hist_dir.mkdir(parents=True, exist_ok=True)
+        for hname in (".zsh_history", ".local/share/fish/fish_history"):
+            hp = Path.home() / hname
+            if hp.is_file():
+                try:
+                    shutil.copy2(hp, hist_dir / hp.name)
+                except OSError:
+                    pass
+
+    return exported
+
+
+# --- v2.0: Smart Project & AI Workspace Radar ---
+
+PROJECT_MARKERS = {
+    ".git",
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "Cargo.toml",
+    "go.mod",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".cursorrules",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "Makefile",
+    "composer.json",
+}
+
+SKIP_SCAN_DIRS = {
+    "node_modules",
+    ".git",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    "target",
+    "Windows",
+    "Program Files",
+    "Program Files (x86)",
+    "ProgramData",
+    "$Recycle.Bin",
+    "System Volume Information",
+    "AppData",
+    "Library",
+    ".cache",
+    ".local",
+    ".npm",
+    ".cargo",
+    ".rustup",
+    "Kovcheg_Backups",
+}
+
+
+def _extract_ide_recent_folders() -> list[Path]:
+    """Reads recent workspace paths from Cursor / VS Code storage.json & state.vscdb."""
+    found: list[Path] = []
+    sys_key = platform.system().lower()
+    if sys_key == "windows":
+        bases = [expand_src(r"%APPDATA%\Cursor\User\globalStorage"), expand_src(r"%APPDATA%\Code\User\globalStorage")]
+    elif sys_key == "darwin":
+        bases = [
+            Path.home() / "Library/Application Support/Cursor/User/globalStorage",
+            Path.home() / "Library/Application Support/Code/User/globalStorage",
+        ]
+    else:
+        bases = [Path.home() / ".config/Cursor/User/globalStorage", Path.home() / ".config/Code/User/globalStorage"]
+
+    def _uri_to_path(uri: str) -> Path | None:
+        if not uri or not uri.startswith("file://"):
+            return None
+        parsed = urllib.parse.urlparse(uri)
+        raw = urllib.parse.unquote(parsed.path)
+        if platform.system().lower() == "windows" and raw.startswith("/") and len(raw) > 2 and raw[2] == ":":
+            raw = raw[1:]
+        p = Path(raw)
+        return p if p.is_dir() else None
+
+    for base in bases:
+        sjson = base / "storage.json"
+        if sjson.is_file():
+            try:
+                raw = sjson.read_text(encoding="utf-8", errors="ignore")
+                for uri in re.findall(r'"file://[^"]+"', raw):
+                    p = _uri_to_path(uri.strip('"'))
+                    if p:
+                        found.append(p)
+            except OSError:
+                pass
+        vscdb = base / "state.vscdb"
+        if vscdb.is_file():
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".sqlite") as tf:
+                    tmp_db = Path(tf.name)
+                shutil.copy2(vscdb, tmp_db)
+                conn = sqlite3.connect(str(tmp_db))
+                cur = conn.cursor()
+                for (val,) in cur.execute("SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'"):
+                    for uri in re.findall(r'"file://[^"]+"', str(val)):
+                        p = _uri_to_path(uri.strip('"'))
+                        if p:
+                            found.append(p)
+                conn.close()
+                tmp_db.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    return found
+
+
+def _quick_project_stats(proj_dir: Path) -> tuple[int, bool, bool]:
+    """Estimates clean source size (excluding node_modules/.venv/target), checks .env and git status."""
+    total_size = 0
+    has_env = False
+    file_budget = 600
+    for root, dirs, files in os.walk(proj_dir, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in SKIP_SCAN_DIRS and not d.startswith(".git")]
+        for fn in files:
+            if fn == ".env" or fn.startswith(".env."):
+                has_env = True
+            file_budget -= 1
+            if file_budget <= 0:
+                break
+            try:
+                total_size += (Path(root) / fn).stat().st_size
+            except OSError:
+                pass
+        if file_budget <= 0:
+            break
+
+    git_dirty = False
+    if (proj_dir / ".git").exists() and shutil.which("git"):
+        res = _run_quiet(["git", "-C", str(proj_dir), "status", "--porcelain"], timeout=3)
+        git_dirty = bool(res.stdout.strip())
+
+    return total_size, has_env, git_dirty
+
+
+def discover_user_projects(extra_roots: list[str] | None = None, max_projects: int = 80) -> list[dict]:
+    """Finds user coding/AI projects from Cursor, VS Code, Codex, and common user/drive folders."""
+    candidates: list[Path] = _extract_ide_recent_folders()
+    home = Path.home()
+    scan_roots = [
+        home / "Projects",
+        home / "projects",
+        home / "Dev",
+        home / "dev",
+        home / "Code",
+        home / "code",
+        home / "Work",
+        home / "work",
+        home / "Workspace",
+        home / "workspace",
+        home / "GitHub",
+        home / "github",
+        home / "Repos",
+        home / "repos",
+        home / "src",
+        home / "source" / "repos",
+        home / "Desktop",
+        home / "Documents",
+    ]
     if platform.system().lower() == "windows":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-    return subprocess.run(cmd, **kwargs)
+        for drv in ("C:", "D:", "E:"):
+            for sub in ("Projects", "Dev", "Code", "Work", "Repos", "GitHub", "Workspace"):
+                scan_roots.append(Path(f"{drv}\\{sub}"))
+    extra_resolved: set[Path] = set()
+    if extra_roots:
+        for r in extra_roots:
+            ep = Path(r).expanduser()
+            scan_roots.append(ep)
+            try:
+                extra_resolved.add(ep.resolve())
+            except OSError:
+                pass
+
+    results_by_path: dict[str, dict] = {}
+
+    def inspect_candidate(p: Path, source_hint: str) -> None:
+        if len(results_by_path) >= max_projects:
+            return
+        try:
+            rp = p.resolve()
+        except OSError:
+            return
+        key = str(rp)
+        if key in results_by_path or not rp.is_dir() or is_kovcheg_bundle_dir(rp):
+            return
+        if rp.name in SKIP_SCAN_DIRS or rp == home:
+            return
+        try:
+            names = {entry.name for entry in rp.iterdir()}
+        except OSError:
+            return
+        markers = sorted(names & PROJECT_MARKERS)
+        if not markers and source_hint != "ide":
+            return
+        sz, has_env, git_dirty = _quick_project_stats(rp)
+        results_by_path[key] = {
+            "name": rp.name,
+            "path": key,
+            "markers": markers or ["Cursor / VS Code workspace"],
+            "has_env": has_env,
+            "git_dirty": git_dirty,
+            "size_bytes": sz,
+            "source": source_hint,
+        }
+
+    for cand in candidates:
+        inspect_candidate(cand, "ide")
+
+    for root in scan_roots:
+        if not root.is_dir():
+            continue
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
+        if root_resolved in extra_resolved:
+            try:
+                if {e.name for e in root_resolved.iterdir()} & PROJECT_MARKERS:
+                    inspect_candidate(root_resolved, "disk")
+                    continue
+            except OSError:
+                pass
+        base_depth = len(root_resolved.parts)
+        for cur_root, dirs, _ in os.walk(root_resolved, followlinks=False):
+            if len(results_by_path) >= max_projects:
+                break
+            cp = Path(cur_root)
+            depth = len(cp.parts) - base_depth
+            if depth > 2:
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if d not in SKIP_SCAN_DIRS and not is_kovcheg_bundle_dir(cp / d)]
+            if cp != root_resolved:
+                try:
+                    names = {e.name for e in cp.iterdir()}
+                except OSError:
+                    continue
+                if names & PROJECT_MARKERS:
+                    inspect_candidate(cp, "disk")
+                    dirs[:] = []  # Don't descend inside an already-detected project
+
+    return sorted(results_by_path.values(), key=lambda x: (not x["git_dirty"], not x["has_env"], x["name"].lower()))
 
 
-def export_it_snapshots(bundle_dir: Path) -> list[str]:
+# --- v2.0: Offline Time-Capsule Portal (ОТКРЫТЬ_АРХИВ.html) ---
+
+def export_time_capsule_portal(
+    bundle_dir: Path,
+    manifest: dict,
+    apps: list[dict],
+    projects: list[dict],
+) -> str:
+    host = html.escape(str(manifest.get("hostname", "ПК")))
+    src_os = html.escape(str(manifest.get("source_os", "")))
+    created = datetime.now().strftime("%Y-%m-%d %H:%M")
+    total_files = int(manifest.get("total_files", 0))
+    total_size = _format_size(int(manifest.get("total_size_bytes", 0)))
+
+    quick_links = []
+    for rel, title, desc in [
+        ("02_Browsers/ВСЕ_ЗАКЛАДКИ.html", "Все закладки браузеров", "Импортируется в любой браузер на Linux/Windows"),
+        ("02_Browsers/ИСТОРИЯ_И_САЙТЫ.html", "Частые сайты и история", "Поиск по посещённым сервисам и нейросетям"),
+        ("06_System_Packages/МОИ_ПРОГРАММЫ.html", "Чек-лист программ", f"Всего программ: {len(apps)} — отмечайте галочками"),
+        ("05_Apps/ЗАПИСКИ_WINDOWS.txt", "Записки Windows (Sticky Notes)", "Все тексты со стикеров Windows"),
+        ("03_Keys_And_Shell/WIFI_ПАРОЛИ.txt", "Пароли Wi-Fi", "Сохранённые сети и ключи доступа"),
+        ("03_Keys_And_Shell/ПЕРЕМЕННЫЕ_СРЕДЫ.txt", "Переменные среды (ENV)", "PATH, токены и пользовательские переменные"),
+        ("06_System_Packages/linux_system_snapshot.txt", "Снимок Linux (/etc, fstab, systemd)", "Системные конфиги старого Linux"),
+    ]:
+        if (bundle_dir / rel).exists():
+            quick_links.append(
+                f'<a class="qcard" href="{html.escape(rel)}" target="_blank">'
+                f'<div class="qt">{html.escape(title)}</div><div class="qd">{html.escape(desc)}</div></a>'
+            )
+
+    entries_rows = []
+    for e in manifest.get("entries", []):
+        if e.get("status") != "collected":
+            continue
+        nm = html.escape(str(e.get("name", "")))
+        bp = html.escape(str(e.get("bundle_path", "")))
+        fc = int(e.get("files_copied", 0))
+        sz = _format_size(int(e.get("bytes_copied", 0)))
+        entries_rows.append(
+            f'<tr data-s="{nm.lower()} {bp.lower()}"><td><strong>{nm}</strong></td>'
+            f'<td><a class="mono" href="{bp}">{bp}</a></td><td class="num">{fc}</td><td class="num">{sz}</td></tr>'
+        )
+
+    proj_rows = []
+    for p in projects:
+        nm = html.escape(str(p.get("name", "")))
+        pt = html.escape(str(p.get("path", "")))
+        mk = html.escape(", ".join(p.get("markers", [])))
+        flags = []
+        if p.get("has_env"):
+            flags.append(".env")
+        if p.get("git_dirty"):
+            flags.append("незакоммичено")
+        fl_str = " · ".join(flags) if flags else "чисто"
+        proj_rows.append(
+            f'<tr data-s="{nm.lower()} {pt.lower()} {mk.lower()}"><td><strong>{nm}</strong><div class="sub">{pt}</div></td>'
+            f'<td class="mono">{mk}</td><td>{fl_str}</td><td class="num">{_format_size(int(p.get("size_bytes", 0)))}</td></tr>'
+        )
+
+    proj_section = (
+        f'<div class="card"><h2>Найденные проекты и репозитории ({len(projects)})</h2>'
+        f'<table><thead><tr><th>Проект</th><th>Маркеры</th><th>Статус</th><th class="num">Размер</th></tr></thead>'
+        f'<tbody>{"".join(proj_rows)}</tbody></table></div>'
+        if proj_rows
+        else ""
+    )
+
+    doc = f"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Архив прошлой жизни — {host}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #0f172a; max-width: 1080px; margin: 28px auto; padding: 0 18px 48px; }}
+  .hero {{ background: #0f172a; color: #f8fafc; border-radius: 14px; padding: 24px 28px; margin-bottom: 18px; }}
+  .hero h1 {{ margin: 0 0 6px; font-size: 24px; }}
+  .hero p {{ margin: 0; color: #94a3b8; font-size: 13px; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }}
+  .kpi {{ background: #1e293b; border-radius: 10px; padding: 12px 14px; }}
+  .kpi .l {{ font-size: 11px; color: #94a3b8; }} .kpi .v {{ font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }}
+  .qgrid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }}
+  .qcard {{ display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; text-decoration: none; color: inherit; }}
+  .qcard:hover {{ border-color: #2563eb; background: #f8fafc; }}
+  .qt {{ font-weight: 600; font-size: 14px; color: #0f172a; }} .qd {{ font-size: 12px; color: #64748b; margin-top: 4px; }}
+  .card {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin-bottom: 18px; }}
+  .card h2 {{ margin: 0 0 12px; font-size: 16px; }}
+  input[type=search] {{ width: 100%; max-width: 420px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid #f1f5f9; }}
+  th {{ color: #64748b; font-weight: 600; font-size: 12px; background: #f8fafc; }}
+  .mono {{ font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #2563eb; text-decoration: none; }}
+  .sub {{ font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #64748b; }}
+  .num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+</style></head><body>
+<div class="hero">
+  <h1>Ковчег 2.0 — Архив системы {host}</h1>
+  <p>ОС: {src_os} · Снято: {created} · 100% локальная капсула времени (работает без интернета)</p>
+  <div class="kpis">
+    <div class="kpi"><div class="l">Скопировано файлов</div><div class="v">{total_files:,}</div></div>
+    <div class="kpi"><div class="l">Общий объём</div><div class="v">{total_size}</div></div>
+    <div class="kpi"><div class="l">Программ в чек-листе</div><div class="v">{len(apps)}</div></div>
+    <div class="kpi"><div class="l">Найдено проектов</div><div class="v">{len(projects)}</div></div>
+  </div>
+</div>
+<div class="qgrid">{''.join(quick_links)}</div>
+{proj_section}
+<div class="card">
+  <h2>Содержимое архива ({len(entries_rows)} разделов)</h2>
+  <input id="q" type="search" placeholder="Быстрый поиск по разделам и проектам...">
+  <table><thead><tr><th>Раздел</th><th>Папка в архиве</th><th class="num">Файлы</th><th class="num">Размер</th></tr></thead>
+  <tbody>{''.join(entries_rows)}</tbody></table>
+</div>
+<script>
+document.getElementById('q').addEventListener('input', e => {{
+  const v = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('tbody tr').forEach(tr => {{ tr.style.display = !v || (tr.dataset.s||'').includes(v) ? '' : 'none'; }});
+}});
+</script></body></html>"""
+    (bundle_dir / "ОТКРЫТЬ_АРХИВ.html").write_text(doc, encoding="utf-8")
+    return "ОТКРЫТЬ_АРХИВ.html"
+
+
+def export_it_snapshots(bundle_dir: Path) -> tuple[list[str], list[dict]]:
     pkg_dir = bundle_dir / "06_System_Packages"
     pkg_dir.mkdir(parents=True, exist_ok=True)
-    snaps: list[str] = export_human_apps_report(bundle_dir)
+    snaps, apps = export_human_apps_report(bundle_dir)
 
     commands: list[tuple[str, list[str], Path]] = [
         ("brew", ["brew", "bundle", "dump", f"--file={pkg_dir / 'Brewfile'}", "--force"], pkg_dir / "Brewfile"),
@@ -821,6 +1716,7 @@ def export_it_snapshots(bundle_dir: Path) -> list[str]:
         ("pip3", ["pip3", "list", "--format=freeze"], pkg_dir / "pip_packages.txt"),
         ("npm", ["npm", "list", "-g", "--depth=0"], pkg_dir / "npm_global.txt"),
         ("crontab", ["crontab", "-l"], pkg_dir / "crontab.txt"),
+        ("ollama", ["ollama", "list"], bundle_dir / "08_AI_And_Agents" / "ollama_models.txt"),
         ("code", ["code", "--list-extensions"], bundle_dir / "04_IDE_And_Tools" / "vscode_extensions.txt"),
     ]
     for bin_name, cmd, out_path in stdout_dumps:
@@ -831,7 +1727,53 @@ def export_it_snapshots(bundle_dir: Path) -> list[str]:
                 out_path.write_text(res.stdout, encoding="utf-8")
                 snaps.append(str(out_path.relative_to(bundle_dir)).replace("\\", "/"))
 
-    return snaps
+    return snaps, apps
+
+
+def search_vault_archives(vault_root: Path, query: str) -> list[str]:
+    """Searches across multiple Kovcheg archives (old Windows + old Linuxes) in one vault folder."""
+    q = query.strip().lower()
+    hits: list[str] = []
+    manifests = list(vault_root.glob("manifest.json")) + list(vault_root.glob("*/manifest.json")) + list(vault_root.glob("*/*/manifest.json"))
+    seen: set[Path] = set()
+    for mf in manifests:
+        rmf = mf.resolve()
+        if rmf in seen:
+            continue
+        seen.add(rmf)
+        try:
+            data = json.loads(rmf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data.get("entries"), list):
+            continue
+        bdir = rmf.parent
+        host = f"{data.get('hostname', bdir.name)} ({data.get('source_os', '?')})"
+        matches_here: list[str] = []
+        for e in data.get("entries", []):
+            if e.get("status") != "collected":
+                continue
+            text = f"{e.get('name', '')} {e.get('bundle_path', '')} {e.get('source_path', '')}".lower()
+            if not q or q in text:
+                matches_here.append(f"  [Раздел] {e.get('name')} -> {bdir / e.get('bundle_path', '')}")
+        for p in data.get("discovered_projects", []):
+            text = f"{p.get('name', '')} {p.get('path', '')} {' '.join(p.get('markers', []))}".lower()
+            if not q or q in text:
+                matches_here.append(f"  [Проект] {p.get('name')} ({p.get('path')})")
+        apps_file = bdir / "06_System_Packages" / "installed_apps.json"
+        if apps_file.is_file():
+            try:
+                adata = json.loads(apps_file.read_text(encoding="utf-8"))
+                for a in adata.get("apps", []):
+                    if q and q in (a.get("name", "") + " " + a.get("publisher", "")).lower():
+                        matches_here.append(f"  [Программа] {a.get('name')} {a.get('version', '')}")
+            except Exception:
+                pass
+        if matches_here:
+            hits.append(f"=== {host} | {bdir.name} ===")
+            hits.extend(matches_here[:60])
+            hits.append("")
+    return hits
 
 
 class KovchegDesktopApp(tk.Tk if tk is not None else object):
@@ -839,6 +1781,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         if platform.system().lower() == "windows":
             try:
                 import ctypes
+
                 ctypes.windll.shcore.SetProcessDpiAwareness(1)
             except Exception:
                 pass
@@ -848,45 +1791,58 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         if self.sys_key not in ("windows", "darwin", "linux"):
             self.sys_key = "linux"
 
-        title_prefix = "Ковчег (Classic)" if self.classic else "Ковчег"
-        self.title(f"{title_prefix} — Оффлайн перенос системы ({platform.system()})")
-        self.geometry("920x700" if self.classic else "980x740")
-        self.minsize(800, 600)
+        title_prefix = f"Ковчег {APP_VERSION} (Classic)" if self.classic else f"Ковчег {APP_VERSION}"
+        self.title(f"{title_prefix} — Архив и оффлайн перенос ({platform.system()})")
+        self.geometry("940x720" if self.classic else "1140x780")
+        self.minsize(820, 620)
         if not self.classic:
-            self.configure(bg="#f1f5f9")
+            self.configure(bg="#f4f6f9")
             self._set_app_icon()
 
         self.active_catalog = [item for item in CATALOG if self.sys_key in item["paths"]]
+        self.exists_cache: dict[str, bool] = {
+            item["id"]: expand_src(item["paths"][self.sys_key]).exists() for item in self.active_catalog
+        }
         self.custom_entries: list[dict] = []
+        self.discovered_projects: list[dict] = []
+        self.project_vars: dict[str, tk.BooleanVar] = {}
         self.item_vars: dict[str, tk.BooleanVar] = {}
+        self.item_row_widgets: dict[str, tuple[str, str, tk.Widget]] = {}
 
         self.dest_dir_var = tk.StringVar(value=str(Path.home() / "Kovcheg_Backups"))
-        self.bundle_name_var = tk.StringVar(value="PC_Migration")
+        self.bundle_name_var = tk.StringVar(value=f"Kovcheg_{socket.gethostname()}")
         self.max_mb_var = tk.StringVar(value="500")
         self.excludes_var = tk.StringVar(value="*.iso, *.dmg")
         self.make_zip_var = tk.BooleanVar(value=False)
         self.encrypt_var = tk.BooleanVar(value=False)
         self.password_var = tk.StringVar(value="")
+        self.only_found_var = tk.BooleanVar(value=False)
+        self.search_var = tk.StringVar(value="")
+        self.active_cat = "all"
 
         self.restore_source_var = tk.StringVar(value="")
         self.restore_dry_var = tk.BooleanVar(value=True)
         self.restore_pwd_var = tk.StringVar(value="")
 
         self.diff_source_var = tk.StringVar(value="")
+        self.vault_dir_var = tk.StringVar(value=str(Path.home() / "Kovcheg_Backups"))
+        self.vault_query_var = tk.StringVar(value="")
 
         if not self.classic:
             self._setup_styles()
-        self._build_ui()
+            self._build_modern_ui()
+        else:
+            self._build_classic_ui()
 
     def _set_app_icon(self) -> None:
         try:
             icon = tk.PhotoImage(width=32, height=32)
-            icon.put("#2563eb", to=(2, 2, 30, 30))
-            icon.put("#1d4ed8", to=(0, 0, 32, 2))
-            icon.put("#ffffff", to=(14, 8, 18, 12))
-            icon.put("#ffffff", to=(10, 12, 22, 16))
-            icon.put("#ffffff", to=(8, 16, 24, 24))
-            icon.put("#2563eb", to=(11, 18, 21, 24))
+            icon.put("#1d4ed8", to=(2, 2, 30, 30))
+            icon.put("#1e40af", to=(0, 0, 32, 2))
+            icon.put("#ffffff", to=(14, 7, 18, 11))
+            icon.put("#ffffff", to=(10, 11, 22, 15))
+            icon.put("#ffffff", to=(8, 15, 24, 24))
+            icon.put("#1d4ed8", to=(11, 17, 21, 24))
             self.iconphoto(True, icon)
             self._icon_ref = icon
         except Exception:
@@ -900,107 +1856,296 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             pass
         ui_font = ("Segoe UI", 9) if self.sys_key == "windows" else ("SF Pro Text", 12) if self.sys_key == "darwin" else ("DejaVu Sans", 9)
         bold_font = (ui_font[0], ui_font[1], "bold")
-        style.configure(".", font=ui_font, background="#f1f5f9", foreground="#0f172a")
-        style.configure("TFrame", background="#f1f5f9")
+        self._ui_font = ui_font
+        self._bold_font = bold_font
+        style.configure(".", font=ui_font, background="#f4f6f9", foreground="#0f172a")
+        style.configure("TFrame", background="#f4f6f9")
         style.configure("Card.TFrame", background="#ffffff")
-        style.configure("TLabelframe", background="#ffffff", bordercolor="#cbd5e1", relief="solid", borderwidth=1)
+        style.configure("TLabelframe", background="#ffffff", bordercolor="#dbe2ea", relief="solid", borderwidth=1)
         style.configure("TLabelframe.Label", background="#ffffff", foreground="#1e293b", font=bold_font)
         style.configure("Card.TLabel", background="#ffffff", foreground="#1e293b")
         style.configure("Muted.TLabel", background="#ffffff", foreground="#64748b")
+        style.configure("Found.TLabel", background="#ffffff", foreground="#15803d", font=bold_font)
         style.configure("Card.TCheckbutton", background="#ffffff", foreground="#0f172a")
         style.map("Card.TCheckbutton", background=[("active", "#f8fafc")])
-        style.configure("TNotebook", background="#f1f5f9", borderwidth=0)
-        style.configure("TNotebook.Tab", background="#e2e8f0", foreground="#475569", padding=(14, 7), font=bold_font)
-        style.map("TNotebook.Tab", background=[("selected", "#ffffff")], foreground=[("selected", "#0f172a")])
         style.configure("TButton", background="#e2e8f0", foreground="#0f172a", padding=(10, 5), borderwidth=1, bordercolor="#cbd5e1")
         style.map("TButton", background=[("active", "#cbd5e1")])
-        style.configure("Accent.TButton", background="#2563eb", foreground="#ffffff", font=bold_font, padding=(14, 7), borderwidth=0)
+        style.configure("Accent.TButton", background="#2563eb", foreground="#ffffff", font=bold_font, padding=(16, 8), borderwidth=0)
         style.map("Accent.TButton", background=[("active", "#1d4ed8"), ("disabled", "#93c5fd")])
-        style.configure("Preset.TButton", background="#eff6ff", foreground="#1d4ed8", padding=(10, 4), bordercolor="#bfdbfe")
+        style.configure("Preset.TButton", background="#eff6ff", foreground="#1d4ed8", padding=(10, 5), bordercolor="#bfdbfe")
         style.map("Preset.TButton", background=[("active", "#dbeafe")])
-        style.configure("TEntry", fieldbackground="#ffffff", bordercolor="#94a3b8", padding=4)
+        style.configure("CatActive.TButton", background="#0f172a", foreground="#ffffff", padding=(9, 4), borderwidth=0)
+        style.configure("Cat.TButton", background="#f1f5f9", foreground="#475569", padding=(9, 4), borderwidth=0)
+        style.map("Cat.TButton", background=[("active", "#e2e8f0")])
+        style.configure("TEntry", fieldbackground="#ffffff", bordercolor="#cbd5e1", padding=5)
         style.configure("Horizontal.TProgressbar", troughcolor="#e2e8f0", background="#16a34a", thickness=14, borderwidth=0)
 
-    def _build_ui(self) -> None:
-        card_frame_style = "TFrame" if self.classic else "Card.TFrame"
-        card_label_style = "TLabel" if self.classic else "Card.TLabel"
-        muted_label_style = "TLabel" if self.classic else "Muted.TLabel"
-        card_check_style = "TCheckbutton" if self.classic else "Card.TCheckbutton"
-        accent_btn_style = "TButton" if self.classic else "Accent.TButton"
-        preset_btn_style = "TButton" if self.classic else "Preset.TButton"
-        self._card_frame_style = card_frame_style
-        self._card_check_style = card_check_style
-        self._muted_label_style = muted_label_style
-
+    def _build_modern_ui(self) -> None:
+        self._card_frame_style = "Card.TFrame"
+        self._card_check_style = "Card.TCheckbutton"
+        self._muted_label_style = "Muted.TLabel"
         mono_font = ("Consolas", 9) if self.sys_key == "windows" else ("Menlo", 11) if self.sys_key == "darwin" else ("DejaVu Sans Mono", 9)
 
-        if not self.classic:
-            header = tk.Frame(self, bg="#ffffff", height=54, highlightbackground="#e2e8f0", highlightthickness=1)
-            header.pack(fill="x")
-            header.pack_propagate(False)
-            tk.Label(header, text="Ковчег", bg="#ffffff", fg="#0f172a", font=("Segoe UI", 13, "bold") if self.sys_key == "windows" else ("DejaVu Sans", 13, "bold")).pack(side="left", padx=(16, 8))
-            tk.Label(header, text="100% оффлайн перенос файлов, браузеров, ключей и программ", bg="#ffffff", fg="#64748b").pack(side="left")
+        shell = tk.Frame(self, bg="#f4f6f9")
+        shell.pack(fill="both", expand=True)
 
-        notebook = ttk.Notebook(self)
-        notebook.pack(fill="both", expand=True, padx=10 if self.classic else 14, pady=10 if self.classic else 12)
+        # --- LEFT SIDEBAR RAIL ---
+        rail = tk.Frame(shell, bg="#0f172a", width=224)
+        rail.pack(side="left", fill="y")
+        rail.pack_propagate(False)
 
-        collect_tab = ttk.Frame(notebook, padding=10)
-        restore_tab = ttk.Frame(notebook, padding=10)
-        diff_tab = ttk.Frame(notebook, padding=10)
-        notebook.add(collect_tab, text="1. Собрать с этого ПК")
-        notebook.add(restore_tab, text="2. Восстановить на новом ПК")
-        notebook.add(diff_tab, text="3. Сверить программы")
+        brand = tk.Frame(rail, bg="#0f172a")
+        brand.pack(fill="x", padx=18, pady=(20, 16))
+        tk.Label(brand, text=f"Ковчег {APP_VERSION}", bg="#0f172a", fg="#ffffff", font=(self._ui_font[0], 14, "bold")).pack(anchor="w")
+        tk.Label(brand, text=f"Оффлайн архив · {platform.system()}", bg="#0f172a", fg="#94a3b8", font=(self._ui_font[0], 8)).pack(anchor="w", pady=(2, 0))
 
-        top_cfg = ttk.LabelFrame(collect_tab, text="Настройки сборки (полностью оффлайн)" if self.classic else "Настройки сборки (без интернета)", padding=10)
-        top_cfg.pack(fill="x", pady=(0, 8))
+        self.nav_buttons: dict[str, tk.Button] = {}
+        self.pages: dict[str, tk.Frame] = {}
 
-        row1 = ttk.Frame(top_cfg, style=card_frame_style)
-        row1.pack(fill="x", pady=3)
-        ttk.Label(row1, text="Куда сохранить:", width=17, style=card_label_style).pack(side="left")
-        ttk.Entry(row1, textvariable=self.dest_dir_var).pack(side="left", fill="x", expand=True, padx=6)
-        ttk.Button(row1, text="Выбрать...", command=self._choose_dest_dir).pack(side="left")
+        nav_items = [
+            ("collect", "1. Сбор и Архив"),
+            ("projects", "2. Радар проектов"),
+            ("restore", "3. Восстановление"),
+            ("vault", "4. Сверка и Хранилище"),
+        ]
+        for pid, label in nav_items:
+            btn = tk.Button(
+                rail,
+                text=label,
+                anchor="w",
+                padx=18,
+                pady=11,
+                bd=0,
+                highlightthickness=0,
+                cursor="hand2",
+                font=(self._ui_font[0], 9, "bold"),
+                command=lambda p=pid: self._switch_page(p),
+            )
+            btn.pack(fill="x", padx=10, pady=2)
+            self.nav_buttons[pid] = btn
 
-        row2 = ttk.Frame(top_cfg, style=card_frame_style)
-        row2.pack(fill="x", pady=4)
-        ttk.Label(row2, text="Имя папки:", width=17, style=card_label_style).pack(side="left")
-        ttk.Entry(row2, textvariable=self.bundle_name_var, width=20).pack(side="left", padx=(6, 14))
-        ttk.Label(row2, text="Лимит файла (МБ, 0=без):", style=card_label_style).pack(side="left")
-        ttk.Entry(row2, textvariable=self.max_mb_var, width=7).pack(side="left", padx=(6, 14))
-        ttk.Label(row2, text="Исключения:" if not self.classic else "Маски исключений:", style=card_label_style).pack(side="left")
-        ttk.Entry(row2, textvariable=self.excludes_var, width=18).pack(side="left", padx=6)
+        found_count = sum(1 for v in self.exists_cache.values() if v)
+        info_card = tk.Frame(rail, bg="#1e293b", padx=12, pady=12)
+        info_card.pack(side="bottom", fill="x", padx=12, pady=14)
+        tk.Label(info_card, text="Статус системы", bg="#1e293b", fg="#94a3b8", font=(self._ui_font[0], 8, "bold")).pack(anchor="w")
+        tk.Label(info_card, text=f"Найдено на ПК: {found_count} из {len(self.active_catalog)}", bg="#1e293b", fg="#f8fafc", font=(self._ui_font[0], 9)).pack(anchor="w", pady=(4, 2))
+        tk.Label(info_card, text="Только копирование.\nИсходные файлы не удаляются.\n100% без интернета.", bg="#1e293b", fg="#cbd5e1", justify="left", font=(self._ui_font[0], 8)).pack(anchor="w")
 
-        row3 = ttk.Frame(top_cfg, style=card_frame_style)
-        row3.pack(fill="x", pady=4)
-        cb_zip = ttk.Checkbutton(row3, text="Упаковать в .zip", variable=self.make_zip_var, style=card_check_style)
+        # --- MAIN CONTENT STACK ---
+        content = tk.Frame(shell, bg="#f4f6f9")
+        content.pack(side="left", fill="both", expand=True, padx=16, pady=14)
+
+        for pid, _ in nav_items:
+            frame = tk.Frame(content, bg="#f4f6f9")
+            self.pages[pid] = frame
+
+        # PAGE 1: COLLECT
+        p_col = self.pages["collect"]
+        top_cfg = ttk.LabelFrame(p_col, text="Параметры капсулы архива (копирование без сети)", padding=10)
+        top_cfg.pack(fill="x", pady=(0, 10))
+
+        r1 = ttk.Frame(top_cfg, style="Card.TFrame")
+        r1.pack(fill="x", pady=2)
+        ttk.Label(r1, text="Куда сохранить:", width=15, style="Card.TLabel").pack(side="left")
+        ttk.Entry(r1, textvariable=self.dest_dir_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(r1, text="Выбрать диск / папку...", command=self._choose_dest_dir).pack(side="left")
+
+        r2 = ttk.Frame(top_cfg, style="Card.TFrame")
+        r2.pack(fill="x", pady=4)
+        ttk.Label(r2, text="Имя архива:", width=15, style="Card.TLabel").pack(side="left")
+        ttk.Entry(r2, textvariable=self.bundle_name_var, width=22).pack(side="left", padx=(6, 12))
+        ttk.Label(r2, text="Лимит файла (МБ, 0=∞):", style="Card.TLabel").pack(side="left")
+        ttk.Entry(r2, textvariable=self.max_mb_var, width=6).pack(side="left", padx=(6, 12))
+        ttk.Label(r2, text="Исключить:", style="Card.TLabel").pack(side="left")
+        ttk.Entry(r2, textvariable=self.excludes_var, width=16).pack(side="left", padx=6)
+
+        r3 = ttk.Frame(top_cfg, style="Card.TFrame")
+        r3.pack(fill="x", pady=3)
+        cb_zip = ttk.Checkbutton(r3, text="Упаковать в .zip", variable=self.make_zip_var, style="Card.TCheckbutton")
         cb_zip.state(["!alternate"])
         cb_zip.pack(side="left", padx=(0, 14))
-        cb_enc = ttk.Checkbutton(row3, text="Зашифровать паролем (.kovcheg)", variable=self.encrypt_var, style=card_check_style)
+        cb_enc = ttk.Checkbutton(r3, text="Зашифровать (.kovcheg)", variable=self.encrypt_var, style="Card.TCheckbutton")
         cb_enc.state(["!alternate"])
         cb_enc.pack(side="left", padx=(0, 8))
-        ttk.Entry(row3, textvariable=self.password_var, show="*", width=22).pack(side="left")
-        ttk.Button(row3, text="+ Добавить свою папку", command=self._add_custom_folder).pack(side="right")
+        ttk.Entry(r3, textvariable=self.password_var, show="*", width=18).pack(side="left")
+        ttk.Button(r3, text="+ Добавить свою папку", command=self._add_custom_folder).pack(side="right")
 
-        items_frame = ttk.LabelFrame(collect_tab, text="Что собрать в одну папку", padding=8)
-        items_frame.pack(fill="both", expand=True, pady=(0, 8))
+        items_frame = ttk.LabelFrame(p_col, text="Что собрать (включая нейросети, браузеры, ключи, заметки)", padding=8)
+        items_frame.pack(fill="both", expand=True, pady=(0, 10))
 
-        if not self.classic:
-            preset_bar = ttk.Frame(items_frame, style=card_frame_style)
-            preset_bar.pack(fill="x", pady=(0, 6))
-            ttk.Label(preset_bar, text="Быстрый выбор:", style=muted_label_style).pack(side="left", padx=(2, 8))
-            ttk.Button(preset_bar, text="Дом и работа", style=preset_btn_style, command=lambda: self._apply_preset("home")).pack(side="left", padx=(0, 6))
-            ttk.Button(preset_bar, text="Разработчик и DevOps", style=preset_btn_style, command=lambda: self._apply_preset("dev")).pack(side="left", padx=(0, 6))
-            ttk.Button(preset_bar, text="Выбрать все", command=lambda: self._apply_preset("all")).pack(side="left", padx=(0, 6))
-            ttk.Button(preset_bar, text="Снять все", command=lambda: self._apply_preset("none")).pack(side="left")
+        preset_bar = ttk.Frame(items_frame, style="Card.TFrame")
+        preset_bar.pack(fill="x", pady=(0, 6))
+        ttk.Label(preset_bar, text="Сценарий:", style="Muted.TLabel").pack(side="left", padx=(2, 6))
+        ttk.Button(preset_bar, text="Windows → Linux", style="Preset.TButton", command=lambda: self._apply_preset("win_to_linux")).pack(side="left", padx=(0, 5))
+        ttk.Button(preset_bar, text="Архив прошлой жизни", style="Preset.TButton", command=lambda: self._apply_preset("old_life")).pack(side="left", padx=(0, 5))
+        ttk.Button(preset_bar, text="Нейросети и код", style="Preset.TButton", command=lambda: self._apply_preset("ai_dev")).pack(side="left", padx=(0, 5))
+        ttk.Button(preset_bar, text="Дом и работа", command=lambda: self._apply_preset("home")).pack(side="left", padx=(0, 5))
+        ttk.Button(preset_bar, text="Снять все", command=lambda: self._apply_preset("none")).pack(side="right")
 
-        canvas = tk.Canvas(items_frame, highlightthickness=0, **({} if self.classic else {"bg": "#ffffff"}))
+        filter_bar = ttk.Frame(items_frame, style="Card.TFrame")
+        filter_bar.pack(fill="x", pady=(0, 6))
+        self.cat_buttons: dict[str, ttk.Button] = {}
+        for cid, clabel in CATEGORY_LABELS.items():
+            b = ttk.Button(filter_bar, text=clabel, style="CatActive.TButton" if cid == "all" else "Cat.TButton", command=lambda c=cid: self._set_category_filter(c))
+            b.pack(side="left", padx=(0, 4))
+            self.cat_buttons[cid] = b
+
+        search_row = ttk.Frame(items_frame, style="Card.TFrame")
+        search_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(search_row, text="Поиск:", style="Muted.TLabel").pack(side="left", padx=(2, 6))
+        s_entry = ttk.Entry(search_row, textvariable=self.search_var, width=28)
+        s_entry.pack(side="left")
+        self.search_var.trace_add("write", lambda *_: self._refresh_catalog_filter())
+        cb_found = ttk.Checkbutton(search_row, text="Показать только найденные на этом ПК", variable=self.only_found_var, style="Card.TCheckbutton", command=self._refresh_catalog_filter)
+        cb_found.state(["!alternate"])
+        cb_found.pack(side="left", padx=14)
+
+        canvas = tk.Canvas(items_frame, bg="#ffffff", highlightthickness=0)
         scrollbar = ttk.Scrollbar(items_frame, orient="vertical", command=canvas.yview)
-        self.list_inner = ttk.Frame(canvas, style=card_frame_style)
+        self.list_inner = ttk.Frame(canvas, style="Card.TFrame")
         self.list_inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=self.list_inner, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+        self._bind_wheel(items_frame, canvas)
 
+        for item in self.active_catalog:
+            var = tk.BooleanVar(value=bool(item["default"]))
+            self.item_vars[item["id"]] = var
+            src_path = item["paths"][self.sys_key]
+            exists_here = self.exists_cache.get(item["id"], False)
+            row = ttk.Frame(self.list_inner, style="Card.TFrame")
+            row.pack(fill="x", pady=2, padx=2)
+            cb = ttk.Checkbutton(row, text=f"{item['name']}", variable=var, style="Card.TCheckbutton")
+            cb.state(["!alternate"])
+            cb.pack(side="left", anchor="w")
+            if exists_here:
+                ttk.Label(row, text="  [Найден]", style="Found.TLabel").pack(side="left", anchor="w")
+            ttk.Label(row, text=f"  {src_path}", style="Muted.TLabel").pack(side="left", anchor="w")
+            self.item_row_widgets[item["id"]] = (item.get("category", "apps"), f"{item['name']} {src_path}".lower(), row)
+
+        actions_row = ttk.Frame(p_col)
+        actions_row.pack(fill="x", pady=(0, 8))
+        self.collect_btn = ttk.Button(actions_row, text="Собрать архив сейчас", style="Accent.TButton", command=self._start_collect)
+        self.collect_btn.pack(side="left")
+        self.progress = ttk.Progressbar(actions_row, mode="determinate", style="Horizontal.TProgressbar")
+        self.progress.pack(side="left", fill="x", expand=True, padx=(12, 0))
+
+        self.log_box = scrolledtext.ScrolledText(p_col, height=7, state="disabled", font=mono_font, bg="#0f172a", fg="#e2e8f0", relief="flat", padx=8, pady=6)
+        self.log_box.pack(fill="x")
+
+        # PAGE 2: PROJECT RADAR
+        p_proj = self.pages["projects"]
+        proj_top = ttk.LabelFrame(p_proj, text="Радар локальных проектов (Cursor, VS Code, Codex, диски C:/D: и ~/)", padding=10)
+        proj_top.pack(fill="x", pady=(0, 10))
+        pr_bar = ttk.Frame(proj_top, style="Card.TFrame")
+        pr_bar.pack(fill="x")
+        self.scan_proj_btn = ttk.Button(pr_bar, text="Найти все мои проекты на этом ПК", style="Accent.TButton", command=self._start_project_scan)
+        self.scan_proj_btn.pack(side="left", padx=(0, 8))
+        ttk.Button(pr_bar, text="Выбрать все найденные", style="Preset.TButton", command=lambda: self._toggle_all_projects(True)).pack(side="left", padx=(0, 6))
+        ttk.Button(pr_bar, text="Снять все", command=lambda: self._toggle_all_projects(False)).pack(side="left")
+        ttk.Label(proj_top, text="Отмеченные проекты автоматически попадут в папку 09_Projects/ при нажатии «Собрать архив» (node_modules и .venv исключаются, .env сохраняются).", style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
+
+        proj_list_frame = ttk.LabelFrame(p_proj, text="Найденные проекты и репозитории", padding=8)
+        proj_list_frame.pack(fill="both", expand=True)
+        p_canvas = tk.Canvas(proj_list_frame, bg="#ffffff", highlightthickness=0)
+        p_scroll = ttk.Scrollbar(proj_list_frame, orient="vertical", command=p_canvas.yview)
+        self.proj_inner = ttk.Frame(p_canvas, style="Card.TFrame")
+        self.proj_inner.bind("<Configure>", lambda e: p_canvas.configure(scrollregion=p_canvas.bbox("all")))
+        p_canvas.create_window((0, 0), window=self.proj_inner, anchor="nw")
+        p_canvas.configure(yscrollcommand=p_scroll.set)
+        p_canvas.pack(side="left", fill="both", expand=True)
+        p_scroll.pack(side="right", fill="y")
+        self._bind_wheel(proj_list_frame, p_canvas)
+        ttk.Label(self.proj_inner, text="Нажмите «Найти все мои проекты на этом ПК» — радар проверит историю Cursor / VS Code и рабочие папки.", style="Muted.TLabel").pack(anchor="w", padx=6, pady=8)
+
+        # PAGE 3: RESTORE
+        p_res = self.pages["restore"]
+        res_cfg = ttk.LabelFrame(p_res, text="Восстановление на новой ОС (автоперевод путей Windows ↔ Linux)", padding=10)
+        res_cfg.pack(fill="x", pady=(0, 10))
+        rr1 = ttk.Frame(res_cfg, style="Card.TFrame")
+        rr1.pack(fill="x", pady=3)
+        ttk.Entry(rr1, textvariable=self.restore_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(rr1, text="Выбрать папку...", command=self._choose_restore_dir).pack(side="left", padx=(0, 4))
+        ttk.Button(rr1, text="Файл .kovcheg...", command=self._choose_restore_file).pack(side="left")
+
+        rr2 = ttk.Frame(res_cfg, style="Card.TFrame")
+        rr2.pack(fill="x", pady=4)
+        cb_dry = ttk.Checkbutton(rr2, text="Только предпросмотр без записи (--dry-run)", variable=self.restore_dry_var, style="Card.TCheckbutton")
+        cb_dry.state(["!alternate"])
+        cb_dry.pack(side="left", padx=(0, 14))
+        ttk.Label(rr2, text="Пароль (.kovcheg):", style="Card.TLabel").pack(side="left")
+        ttk.Entry(rr2, textvariable=self.restore_pwd_var, show="*", width=20).pack(side="left", padx=6)
+
+        ttk.Button(p_res, text="Запустить восстановление", style="Accent.TButton", command=self._start_restore).pack(anchor="w", pady=(0, 8))
+        self.restore_log = scrolledtext.ScrolledText(p_res, height=22, state="disabled", font=mono_font, bg="#0f172a", fg="#e2e8f0", relief="flat", padx=8, pady=6)
+        self.restore_log.pack(fill="both", expand=True)
+
+        # PAGE 4: COMPARE & OLD-LIFE VAULT
+        p_vault = self.pages["vault"]
+        diff_cfg = ttk.LabelFrame(p_vault, text="Сверка программ и быстрый запуск портала ОТКРЫТЬ_АРХИВ.html", padding=10)
+        diff_cfg.pack(fill="x", pady=(0, 10))
+        d1 = ttk.Frame(diff_cfg, style="Card.TFrame")
+        d1.pack(fill="x", pady=3)
+        ttk.Entry(d1, textvariable=self.diff_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(d1, text="Выбрать папку архива...", command=self._choose_diff_dir).pack(side="left", padx=(0, 4))
+        ttk.Button(d1, text="installed_apps.json...", command=self._choose_diff_json).pack(side="left")
+        d2 = ttk.Frame(diff_cfg, style="Card.TFrame")
+        d2.pack(fill="x", pady=(6, 0))
+        ttk.Button(d2, text="Сверить программы со старым ПК", style="Accent.TButton", command=self._run_diff_apps).pack(side="left", padx=(0, 8))
+        ttk.Button(d2, text="Открыть ОТКРЫТЬ_АРХИВ.html", style="Preset.TButton", command=self._open_portal_html).pack(side="left", padx=(0, 8))
+        ttk.Button(d2, text="Открыть МОИ_ПРОГРАММЫ.html", command=self._open_html_checklist).pack(side="left")
+
+        vault_cfg = ttk.LabelFrame(p_vault, text="Поиск по Хранилищу прошлой жизни (сразу по всем старым Windows и Linux)", padding=10)
+        vault_cfg.pack(fill="x", pady=(0, 10))
+        v1 = ttk.Frame(vault_cfg, style="Card.TFrame")
+        v1.pack(fill="x", pady=2)
+        ttk.Label(v1, text="Папка хранилища:", width=17, style="Card.TLabel").pack(side="left")
+        ttk.Entry(v1, textvariable=self.vault_dir_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(v1, text="Выбрать...", command=self._choose_vault_dir).pack(side="left")
+        v2 = ttk.Frame(vault_cfg, style="Card.TFrame")
+        v2.pack(fill="x", pady=(6, 0))
+        ttk.Label(v2, text="Что ищем:", width=17, style="Card.TLabel").pack(side="left")
+        ttk.Entry(v2, textvariable=self.vault_query_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(v2, text="Искать по всем архивам", style="Preset.TButton", command=self._run_vault_search).pack(side="left")
+
+        self.diff_log = scrolledtext.ScrolledText(p_vault, height=16, state="disabled", font=mono_font, bg="#0f172a", fg="#e2e8f0", relief="flat", padx=8, pady=6)
+        self.diff_log.pack(fill="both", expand=True)
+
+        self._switch_page("collect")
+
+    def _switch_page(self, page_id: str) -> None:
+        for pid, frame in self.pages.items():
+            if pid == page_id:
+                frame.pack(fill="both", expand=True)
+            else:
+                frame.pack_forget()
+        for pid, btn in self.nav_buttons.items():
+            if pid == page_id:
+                btn.configure(bg="#2563eb", fg="#ffffff", activebackground="#1d4ed8", activeforeground="#ffffff")
+            else:
+                btn.configure(bg="#0f172a", fg="#cbd5e1", activebackground="#1e293b", activeforeground="#ffffff")
+
+    def _set_category_filter(self, cat_id: str) -> None:
+        self.active_cat = cat_id
+        for cid, btn in self.cat_buttons.items():
+            btn.configure(style="CatActive.TButton" if cid == cat_id else "Cat.TButton")
+        self._refresh_catalog_filter()
+
+    def _refresh_catalog_filter(self) -> None:
+        q = self.search_var.get().strip().lower()
+        only_found = self.only_found_var.get()
+        for item_id, (cat, search_blob, widget) in self.item_row_widgets.items():
+            cat_ok = self.active_cat == "all" or cat == self.active_cat
+            q_ok = not q or q in search_blob
+            found_ok = not only_found or self.exists_cache.get(item_id, False)
+            if cat_ok and q_ok and found_ok:
+                widget.pack(fill="x", pady=2, padx=2)
+            else:
+                widget.pack_forget()
+
+    def _bind_wheel(self, container: tk.Widget, canvas: tk.Canvas) -> None:
         def _on_wheel(event: tk.Event) -> None:
             if event.delta:
                 canvas.yview_scroll(int(-1 * (event.delta / 120)) if abs(event.delta) >= 120 else (-1 if event.delta > 0 else 1), "units")
@@ -1009,92 +2154,200 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             elif getattr(event, "num", None) == 5:
                 canvas.yview_scroll(2, "units")
 
-        items_frame.bind("<Enter>", lambda _e: (canvas.bind_all("<MouseWheel>", _on_wheel), canvas.bind_all("<Button-4>", _on_wheel), canvas.bind_all("<Button-5>", _on_wheel)))
-        items_frame.bind("<Leave>", lambda _e: (canvas.unbind_all("<MouseWheel>"), canvas.unbind_all("<Button-4>"), canvas.unbind_all("<Button-5>")))
+        container.bind("<Enter>", lambda _e: (canvas.bind_all("<MouseWheel>", _on_wheel), canvas.bind_all("<Button-4>", _on_wheel), canvas.bind_all("<Button-5>", _on_wheel)))
+        container.bind("<Leave>", lambda _e: (canvas.unbind_all("<MouseWheel>"), canvas.unbind_all("<Button-4>"), canvas.unbind_all("<Button-5>")))
+
+    def _build_classic_ui(self) -> None:
+        self._card_frame_style = "TFrame"
+        self._card_check_style = "TCheckbutton"
+        self._muted_label_style = "TLabel"
+        mono_font = ("Consolas", 9) if self.sys_key == "windows" else ("Menlo", 11) if self.sys_key == "darwin" else ("DejaVu Sans Mono", 9)
+
+        notebook = ttk.Notebook(self)
+        notebook.pack(fill="both", expand=True, padx=10, pady=10)
+        collect_tab = ttk.Frame(notebook, padding=10)
+        proj_tab = ttk.Frame(notebook, padding=10)
+        restore_tab = ttk.Frame(notebook, padding=10)
+        diff_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(collect_tab, text="1. Собрать с этого ПК")
+        notebook.add(proj_tab, text="2. Радар проектов")
+        notebook.add(restore_tab, text="3. Восстановить")
+        notebook.add(diff_tab, text="4. Сверить и Архив")
+
+        top_cfg = ttk.LabelFrame(collect_tab, text="Настройки сборки (полностью оффлайн)", padding=10)
+        top_cfg.pack(fill="x", pady=(0, 8))
+        r1 = ttk.Frame(top_cfg)
+        r1.pack(fill="x", pady=2)
+        ttk.Label(r1, text="Куда сохранить:", width=17).pack(side="left")
+        ttk.Entry(r1, textvariable=self.dest_dir_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(r1, text="Выбрать...", command=self._choose_dest_dir).pack(side="left")
+
+        r2 = ttk.Frame(top_cfg)
+        r2.pack(fill="x", pady=4)
+        ttk.Label(r2, text="Имя папки:", width=17).pack(side="left")
+        ttk.Entry(r2, textvariable=self.bundle_name_var, width=20).pack(side="left", padx=(6, 12))
+        ttk.Label(r2, text="Лимит (МБ, 0=без):").pack(side="left")
+        ttk.Entry(r2, textvariable=self.max_mb_var, width=7).pack(side="left", padx=(6, 12))
+        ttk.Label(r2, text="Исключения:").pack(side="left")
+        ttk.Entry(r2, textvariable=self.excludes_var, width=16).pack(side="left", padx=6)
+
+        r3 = ttk.Frame(top_cfg)
+        r3.pack(fill="x", pady=4)
+        cb_zip = ttk.Checkbutton(r3, text="Упаковать в .zip", variable=self.make_zip_var)
+        cb_zip.state(["!alternate"])
+        cb_zip.pack(side="left", padx=(0, 14))
+        cb_enc = ttk.Checkbutton(r3, text="Зашифровать (.kovcheg)", variable=self.encrypt_var)
+        cb_enc.state(["!alternate"])
+        cb_enc.pack(side="left", padx=(0, 8))
+        ttk.Entry(r3, textvariable=self.password_var, show="*", width=20).pack(side="left")
+        ttk.Button(r3, text="+ Добавить свою папку", command=self._add_custom_folder).pack(side="right")
+
+        items_frame = ttk.LabelFrame(collect_tab, text="Что собрать в одну папку", padding=8)
+        items_frame.pack(fill="both", expand=True, pady=(0, 8))
+        canvas = tk.Canvas(items_frame, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(items_frame, orient="vertical", command=canvas.yview)
+        self.list_inner = ttk.Frame(canvas)
+        self.list_inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=self.list_inner, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self._bind_wheel(items_frame, canvas)
 
         for item in self.active_catalog:
             var = tk.BooleanVar(value=bool(item["default"]))
             self.item_vars[item["id"]] = var
             src_path = item["paths"][self.sys_key]
-            row = ttk.Frame(self.list_inner, style=card_frame_style)
+            row = ttk.Frame(self.list_inner)
             row.pack(fill="x", pady=2, padx=2)
-            cb = ttk.Checkbutton(row, text=f"{item['name']}", variable=var, style=card_check_style)
+            cb = ttk.Checkbutton(row, text=f"{item['name']}  ({src_path})", variable=var)
             cb.state(["!alternate"])
             cb.pack(side="left", anchor="w")
-            ttk.Label(row, text=f"  {src_path}", style=muted_label_style).pack(side="left", anchor="w")
 
         actions_row = ttk.Frame(collect_tab)
         actions_row.pack(fill="x", pady=(0, 8))
-        self.collect_btn = ttk.Button(actions_row, text="Собрать всё в одну папку", style=accent_btn_style, command=self._start_collect)
+        self.collect_btn = ttk.Button(actions_row, text="Собрать всё в одну папку", command=self._start_collect)
         self.collect_btn.pack(side="left")
-        pb_kwargs = {"mode": "determinate"} if self.classic else {"mode": "determinate", "style": "Horizontal.TProgressbar"}
-        self.progress = ttk.Progressbar(actions_row, **pb_kwargs)
-        self.progress.pack(side="left", fill="x", expand=True, padx=(12, 0))
-
-        log_kwargs = {"height": 8, "state": "disabled", "font": mono_font}
-        if not self.classic:
-            log_kwargs.update({"bg": "#0f172a", "fg": "#e2e8f0", "insertbackground": "#e2e8f0", "relief": "flat", "padx": 8, "pady": 6})
-        self.log_box = scrolledtext.ScrolledText(collect_tab, **log_kwargs)
+        self.progress = ttk.Progressbar(actions_row, mode="determinate")
+        self.progress.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        self.log_box = scrolledtext.ScrolledText(collect_tab, height=8, state="disabled", font=mono_font)
         self.log_box.pack(fill="x")
 
-        # --- TAB 2: RESTORE ---
-        res_cfg = ttk.LabelFrame(restore_tab, text="Папка переноса (с manifest.json) или шифроархив .kovcheg", padding=10)
+        # Classic Project Radar tab
+        pbar = ttk.Frame(proj_tab)
+        pbar.pack(fill="x", pady=(0, 8))
+        self.scan_proj_btn = ttk.Button(pbar, text="Найти мои проекты (Cursor / Codex / Git)", command=self._start_project_scan)
+        self.scan_proj_btn.pack(side="left", padx=(0, 8))
+        ttk.Button(pbar, text="Выбрать все", command=lambda: self._toggle_all_projects(True)).pack(side="left", padx=(0, 6))
+        ttk.Button(pbar, text="Снять все", command=lambda: self._toggle_all_projects(False)).pack(side="left")
+        pc = tk.Canvas(proj_tab, highlightthickness=0)
+        ps = ttk.Scrollbar(proj_tab, orient="vertical", command=pc.yview)
+        self.proj_inner = ttk.Frame(pc)
+        self.proj_inner.bind("<Configure>", lambda e: pc.configure(scrollregion=pc.bbox("all")))
+        pc.create_window((0, 0), window=self.proj_inner, anchor="nw")
+        pc.configure(yscrollcommand=ps.set)
+        pc.pack(side="left", fill="both", expand=True)
+        ps.pack(side="right", fill="y")
+        self._bind_wheel(proj_tab, pc)
+
+        # Classic Restore tab
+        res_cfg = ttk.LabelFrame(restore_tab, text="Папка переноса или .kovcheg", padding=10)
         res_cfg.pack(fill="x", pady=(0, 10))
-
-        r1 = ttk.Frame(res_cfg, style=card_frame_style)
-        r1.pack(fill="x", pady=3)
-        ttk.Entry(r1, textvariable=self.restore_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ttk.Button(r1, text="Выбрать папку...", command=self._choose_restore_dir).pack(side="left", padx=(0, 4))
-        ttk.Button(r1, text="Файл .kovcheg...", command=self._choose_restore_file).pack(side="left")
-
-        r2 = ttk.Frame(res_cfg, style=card_frame_style)
-        r2.pack(fill="x", pady=4)
-        cb_dry = ttk.Checkbutton(r2, text="Только предпросмотр без записи (--dry-run)", variable=self.restore_dry_var, style=card_check_style)
+        rr1 = ttk.Frame(res_cfg)
+        rr1.pack(fill="x", pady=3)
+        ttk.Entry(rr1, textvariable=self.restore_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(rr1, text="Папка...", command=self._choose_restore_dir).pack(side="left", padx=(0, 4))
+        ttk.Button(rr1, text=".kovcheg...", command=self._choose_restore_file).pack(side="left")
+        rr2 = ttk.Frame(res_cfg)
+        rr2.pack(fill="x", pady=4)
+        cb_dry = ttk.Checkbutton(rr2, text="Только предпросмотр (--dry-run)", variable=self.restore_dry_var)
         cb_dry.state(["!alternate"])
         cb_dry.pack(side="left", padx=(0, 14))
-        ttk.Label(r2, text="Пароль (если .kovcheg):", style=card_label_style).pack(side="left")
-        ttk.Entry(r2, textvariable=self.restore_pwd_var, show="*", width=20).pack(side="left", padx=6)
-
-        ttk.Button(restore_tab, text="Запустить восстановление", style=accent_btn_style, command=self._start_restore).pack(anchor="w", pady=(0, 8))
-        restore_kwargs = {"height": 20, "state": "disabled", "font": mono_font}
-        if not self.classic:
-            restore_kwargs.update({"bg": "#0f172a", "fg": "#e2e8f0", "relief": "flat", "padx": 8, "pady": 6})
-        self.restore_log = scrolledtext.ScrolledText(restore_tab, **restore_kwargs)
+        ttk.Label(rr2, text="Пароль:").pack(side="left")
+        ttk.Entry(rr2, textvariable=self.restore_pwd_var, show="*", width=18).pack(side="left", padx=6)
+        ttk.Button(restore_tab, text="Запустить восстановление", command=self._start_restore).pack(anchor="w", pady=(0, 8))
+        self.restore_log = scrolledtext.ScrolledText(restore_tab, height=20, state="disabled", font=mono_font)
         self.restore_log.pack(fill="both", expand=True)
 
-        # --- TAB 3: COMPARE PROGRAMS ---
-        diff_cfg = ttk.LabelFrame(diff_tab, text="Сверка: какие программы были на старом ПК и чего не хватает сейчас", padding=10)
-        diff_cfg.pack(fill="x", pady=(0, 10))
-
-        d1 = ttk.Frame(diff_cfg, style=card_frame_style)
-        d1.pack(fill="x", pady=3)
+        # Classic Diff & Archive tab
+        d1 = ttk.Frame(diff_tab)
+        d1.pack(fill="x", pady=4)
         ttk.Entry(d1, textvariable=self.diff_source_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ttk.Button(d1, text="Выбрать папку переноса...", command=self._choose_diff_dir).pack(side="left", padx=(0, 4))
-        ttk.Button(d1, text="Файл installed_apps.json...", command=self._choose_diff_json).pack(side="left")
-
+        ttk.Button(d1, text="Папка архива...", command=self._choose_diff_dir).pack(side="left", padx=(0, 4))
+        ttk.Button(d1, text="installed_apps.json...", command=self._choose_diff_json).pack(side="left")
         d2 = ttk.Frame(diff_tab)
-        d2.pack(fill="x", pady=(0, 8))
-        ttk.Button(d2, text="Сверить со старым ПК", style=accent_btn_style, command=self._run_diff_apps).pack(side="left", padx=(0, 10))
-        ttk.Button(d2, text="Открыть чек-лист (МОИ_ПРОГРАММЫ.html)", style=preset_btn_style, command=self._open_html_checklist).pack(side="left")
-
-        diff_kwargs = {"height": 22, "state": "disabled", "font": mono_font}
-        if not self.classic:
-            diff_kwargs.update({"bg": "#0f172a", "fg": "#e2e8f0", "relief": "flat", "padx": 8, "pady": 6})
-        self.diff_log = scrolledtext.ScrolledText(diff_tab, **diff_kwargs)
+        d2.pack(fill="x", pady=(4, 8))
+        ttk.Button(d2, text="Сверить программы", command=self._run_diff_apps).pack(side="left", padx=(0, 8))
+        ttk.Button(d2, text="Открыть ОТКРЫТЬ_АРХИВ.html", command=self._open_portal_html).pack(side="left", padx=(0, 8))
+        ttk.Button(d2, text="Чек-лист программ (HTML)", command=self._open_html_checklist).pack(side="left")
+        self.diff_log = scrolledtext.ScrolledText(diff_tab, height=22, state="disabled", font=mono_font)
         self.diff_log.pack(fill="both", expand=True)
 
     def _apply_preset(self, mode: str) -> None:
-        home_ids = {"documents", "desktop", "downloads", "pictures", "chrome", "firefox", "telegram", "discord", "fonts"}
-        dev_ids = {"documents", "desktop", "downloads", "chrome", "firefox", "ssh", "gnupg", "gitconfig", "shell_rc", "cloud_cli", "docker_config", "vpn_configs", "hosts_file", "npm_pip_rc", "aws_cli", "wsl_config", "vscode", "cursor", "jetbrains", "nvim", "postman", "telegram", "dbeaver", "fonts"}
+        win_linux_ids = {
+            "documents", "desktop", "downloads", "pictures", "chrome", "firefox", "yandex", "edge", "brave", "opera", "vivaldi",
+            "codex_cli", "cursor_ai", "cursor_dotdir", "claude_code", "claude_desktop", "gemini_cli", "lm_studio", "ollama_meta",
+            "ssh", "gitconfig", "shell_rc", "shell_history", "vpn_configs", "hosts_file", "wsl_config", "vscode", "sticky_notes", "telegram", "fonts",
+        }
+        ai_dev_ids = {
+            "documents", "desktop", "chrome", "firefox", "codex_cli", "cursor_ai", "cursor_dotdir", "claude_code", "claude_desktop",
+            "gemini_cli", "windsurf_ai", "lm_studio", "ollama_meta", "local_ai_clients", "ssh", "gnupg", "gitconfig", "shell_rc",
+            "shell_history", "linux_local_bin", "cloud_cli", "docker_config", "vpn_configs", "hosts_file", "npm_pip_rc", "aws_cli",
+            "wsl_config", "rclone_cfg", "vscode", "jetbrains", "nvim", "postman", "termius", "dbeaver",
+        }
+        home_ids = {"documents", "desktop", "downloads", "pictures", "chrome", "firefox", "yandex", "edge", "sticky_notes", "telegram", "discord", "fonts"}
         for item_id, var in self.item_vars.items():
-            if mode == "all":
+            if mode == "old_life":
                 var.set(True)
             elif mode == "none":
                 var.set(False)
+            elif mode == "win_to_linux":
+                var.set(item_id in win_linux_ids or item_id.startswith("custom_"))
+            elif mode == "ai_dev":
+                var.set(item_id in ai_dev_ids or item_id.startswith("custom_"))
             elif mode == "home":
                 var.set(item_id in home_ids)
-            elif mode == "dev":
-                var.set(item_id in dev_ids or item_id.startswith("custom_"))
+
+    def _start_project_scan(self) -> None:
+        self.scan_proj_btn.configure(state="disabled")
+        for w in self.proj_inner.winfo_children():
+            w.destroy()
+        ttk.Label(self.proj_inner, text="Сканирую историю Cursor / VS Code / Codex и рабочие папки...", style=self._muted_label_style).pack(anchor="w", padx=6, pady=8)
+        threading.Thread(target=self._run_project_scan_worker, daemon=True).start()
+
+    def _run_project_scan_worker(self) -> None:
+        found = discover_user_projects()
+        self.discovered_projects = found
+
+        def render() -> None:
+            for w in self.proj_inner.winfo_children():
+                w.destroy()
+            self.project_vars.clear()
+            if not found:
+                ttk.Label(self.proj_inner, text="Проекты автоматически не найдены. Вы можете добавить любую папку вручную на вкладке «Сбор и Архив».", style=self._muted_label_style).pack(anchor="w", padx=6, pady=8)
+            else:
+                for p in found:
+                    var = tk.BooleanVar(value=True)
+                    self.project_vars[p["path"]] = var
+                    row = ttk.Frame(self.proj_inner, style=self._card_frame_style)
+                    row.pack(fill="x", pady=2, padx=4)
+                    flags = []
+                    if p.get("has_env"):
+                        flags.append(".env")
+                    if p.get("git_dirty"):
+                        flags.append("незакоммичено!")
+                    flag_txt = f"  [{' · '.join(flags)}]" if flags else ""
+                    cb = ttk.Checkbutton(row, text=f"{p['name']} ({_format_size(p.get('size_bytes', 0))}){flag_txt}", variable=var, style=self._card_check_style)
+                    cb.state(["!alternate"])
+                    cb.pack(side="left", anchor="w")
+                    ttk.Label(row, text=f"  {p['path']}", style=self._muted_label_style).pack(side="left", anchor="w")
+            self.scan_proj_btn.configure(state="normal")
+
+        self.after(0, render)
+
+    def _toggle_all_projects(self, state: bool) -> None:
+        for var in self.project_vars.values():
+            var.set(state)
 
     def _log(self, box: scrolledtext.ScrolledText, msg: str) -> None:
         def append() -> None:
@@ -1102,6 +2355,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             box.insert("end", msg + "\n")
             box.see("end")
             box.configure(state="disabled")
+
         self.after(0, append)
 
     def _choose_dest_dir(self) -> None:
@@ -1110,7 +2364,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             self.dest_dir_var.set(picked)
 
     def _add_custom_folder(self) -> None:
-        picked = filedialog.askdirectory(title="Выберите дополнительную папку для переноса")
+        picked = filedialog.askdirectory(title="Выберите дополнительную папку или папку с проектами")
         if not picked:
             return
         folder_name = Path(picked).name or "CustomFolder"
@@ -1124,6 +2378,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             "preserve_permissions": False,
         }
         self.custom_entries.append(entry)
+        self.exists_cache[cid] = True
         var = tk.BooleanVar(value=True)
         self.item_vars[cid] = var
         row = ttk.Frame(self.list_inner, style=self._card_frame_style)
@@ -1132,6 +2387,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         cb.state(["!alternate"])
         cb.pack(side="left", anchor="w")
         ttk.Label(row, text=f"  {picked}", style=self._muted_label_style).pack(side="left", anchor="w")
+        self.item_row_widgets[cid] = ("personal", f"{entry['name']} {picked}".lower(), row)
 
     def _choose_restore_dir(self) -> None:
         picked = filedialog.askdirectory()
@@ -1164,10 +2420,10 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         bundle_dir.mkdir(parents=True, exist_ok=True)
         bundle_resolved = bundle_dir.resolve()
         (bundle_dir / "manifest.json").write_text(
-            json.dumps({"schema_version": "1.1", "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
+            json.dumps({"schema_version": "2.0", "bundle_name": bname, "status": "in_progress"}, ensure_ascii=False),
             encoding="utf-8",
         )
-        self._log(self.log_box, f"Старт оффлайн-сбора в: {bundle_dir}")
+        self._log(self.log_box, f"Старт оффлайн-сбора Ковчег {APP_VERSION} -> {bundle_dir}")
 
         queue: list[dict] = []
         for item in self.active_catalog:
@@ -1188,6 +2444,18 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                     "target_restore_path": custom["source_path"],
                     "exclude": list(set(HEAVY_EXCLUDES + extra_excludes)),
                 })
+        for idx_p, proj in enumerate(self.discovered_projects, start=1):
+            if self.project_vars.get(proj["path"], tk.BooleanVar(value=False)).get():
+                safe_name = re.sub(r"[^a-zA-Zа-яА-Я0-9_.-]+", "_", proj["name"]) or f"project_{idx_p}"
+                queue.append({
+                    "id": f"project_{idx_p}",
+                    "name": f"Проект: {proj['name']}",
+                    "bundle_path": f"09_Projects/{safe_name}",
+                    "source_path": proj["path"],
+                    "target_restore_path": f"~/Projects/{safe_name}",
+                    "exclude": list(set(HEAVY_EXCLUDES + extra_excludes)),
+                    "preserve_permissions": False,
+                })
 
         total_steps = max(1, len(queue))
         manifest_entries = []
@@ -1197,7 +2465,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         for idx, entry in enumerate(queue, start=1):
             src = expand_src(entry["source_path"])
             dst = bundle_dir / entry["bundle_path"]
-            self._log(self.log_box, f"[{idx}/{total_steps}] {entry['name']} ({src})")
+            self._log(self.log_box, f"[{idx}/{total_steps}] {entry['name']}")
 
             if not src.exists():
                 self._log(self.log_box, "   -> Не найдено, пропуск")
@@ -1205,7 +2473,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             else:
                 src_resolved = src.resolve()
                 if src_resolved == bundle_resolved or bundle_resolved in src_resolved.parents:
-                    self._log(self.log_box, "   -> Пропуск: папка назначения не может копировать саму себя")
+                    self._log(self.log_box, "   -> Пропуск: защита от рекурсивного копирования")
                     manifest_entries.append({**entry, "status": "skipped_self", "files_copied": 0, "bytes_copied": 0})
                     self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
                     continue
@@ -1258,7 +2526,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                                 pass
                 total_files += fc
                 total_bytes += bc
-                self._log(self.log_box, f"   -> Скопировано: {fc} файлов ({bc / (1024 * 1024):.2f} МБ)")
+                self._log(self.log_box, f"   -> Скопировано: {fc} файлов ({_format_size(bc)})")
                 manifest_entries.append({
                     **entry,
                     "status": "collected",
@@ -1269,13 +2537,20 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
 
             self.after(0, lambda v=(idx / total_steps) * 100: self.progress.configure(value=v))
 
-        self._log(self.log_box, "Сохранение списка программ и пакетов (06_System_Packages)...")
-        snaps = export_it_snapshots(bundle_dir)
-        if snaps:
-            self._log(self.log_box, f"   -> Готово: {len(snaps)} файлов (в т.ч. МОИ_ПРОГРАММЫ.txt и .html)")
+        self._log(self.log_box, "Экспорт закладок и истории всех браузеров (ВСЕ_ЗАКЛАДКИ.html)...")
+        browser_exports = export_browser_treasures(bundle_dir)
+
+        self._log(self.log_box, "Сохранение скрытых данных (Wi-Fi, ENV, Записки Windows / снимок Linux)...")
+        hidden_exports = export_hidden_treasures(bundle_dir)
+
+        self._log(self.log_box, "Сохранение списка программ и пакетов (МОИ_ПРОГРАММЫ.html)...")
+        snaps, apps = export_it_snapshots(bundle_dir)
+
+        projects_index = self.discovered_projects if self.discovered_projects else discover_user_projects(max_projects=40)
+        all_snapshots = snaps + browser_exports + hidden_exports
 
         manifest = {
-            "schema_version": "1.1",
+            "schema_version": "2.0",
             "created_at": datetime.now(timezone.utc).isoformat(),
             "hostname": socket.gethostname(),
             "source_os": f"{platform.system()} {platform.release()}",
@@ -1283,8 +2558,14 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             "total_files": total_files,
             "total_size_bytes": total_bytes,
             "entries": manifest_entries,
-            "system_snapshots": snaps,
+            "system_snapshots": all_snapshots,
+            "browser_exports": browser_exports,
+            "hidden_exports": hidden_exports,
+            "discovered_projects": projects_index,
         }
+
+        portal_file = export_time_capsule_portal(bundle_dir, manifest, apps, projects_index)
+        manifest["system_snapshots"].insert(0, portal_file)
         (bundle_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
         if self.make_zip_var.get() or self.encrypt_var.get():
@@ -1294,11 +2575,12 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                 epath = zpath.with_suffix(".zip.kovcheg")
                 encrypt_file_kovcheg(zpath, epath, self.password_var.get())
                 zpath.unlink(missing_ok=True)
-                self._log(self.log_box, f"Готово! Зашифрованный файл: {epath}")
+                self._log(self.log_box, f"Готово! Зашифрованный архив: {epath}")
             else:
                 self._log(self.log_box, f"Готово! ZIP-архив: {zpath}")
         else:
-            self._log(self.log_box, f"Готово! Собрано {total_files} файлов в {bundle_dir}")
+            self._log(self.log_box, f"Готово! Собрано {total_files} файлов ({_format_size(total_bytes)})")
+            self._log(self.log_box, f"Откройте {bundle_dir / 'ОТКРЫТЬ_АРХИВ.html'} в любом браузере!")
 
         self.after(0, lambda: self.collect_btn.configure(state="normal"))
 
@@ -1339,7 +2621,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                 bsrc = work_dir / entry["bundle_path"]
                 if not bsrc.exists():
                     continue
-                dst = expand_dst(entry.get("target_restore_path") or entry["source_path"])
+                dst = expand_dst(entry.get("target_restore_path") or entry["source_path"], entry.get("id"))
                 self._log(self.restore_log, f"-> {entry['name']} => {dst}")
                 if not dry:
                     if bsrc.is_file():
@@ -1361,7 +2643,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             self._log(self.restore_log, f"[Ошибка] {exc}")
 
     def _choose_diff_dir(self) -> None:
-        picked = filedialog.askdirectory(title="Выберите папку переноса (с 06_System_Packages)")
+        picked = filedialog.askdirectory(title="Выберите папку переноса (с manifest.json)")
         if picked:
             self.diff_source_var.set(picked)
 
@@ -1369,6 +2651,11 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
         picked = filedialog.askopenfilename(filetypes=[("Installed Apps JSON", "*.json"), ("All", "*.*")])
         if picked:
             self.diff_source_var.set(picked)
+
+    def _choose_vault_dir(self) -> None:
+        picked = filedialog.askdirectory(title="Выберите папку хранилища со старыми архивами")
+        if picked:
+            self.vault_dir_var.set(picked)
 
     def _resolve_apps_json(self, raw_src: str) -> Path | None:
         p = Path(raw_src.strip())
@@ -1381,6 +2668,19 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             return c1
         c2 = p / "installed_apps.json"
         return c2 if c2.exists() else None
+
+    def _open_portal_html(self) -> None:
+        raw = self.diff_source_var.get().strip() or self.vault_dir_var.get().strip()
+        if not raw:
+            messagebox.showwarning("Источник", "Сначала выберите папку архива.")
+            return
+        p = Path(raw)
+        base = p.parent if p.is_file() else p
+        cand = base / "ОТКРЫТЬ_АРХИВ.html"
+        if cand.exists():
+            webbrowser.open(cand.resolve().as_uri())
+            return
+        messagebox.showinfo("Портал архива", "Файл ОТКРЫТЬ_АРХИВ.html не найден в выбранной папке.")
 
     def _open_html_checklist(self) -> None:
         raw = self.diff_source_var.get().strip()
@@ -1411,7 +2711,7 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
                 f"Старый ПК: {data.get('hostname')} ({data.get('source_os')})\n"
                 f"Всего было: {len(old_apps)} | Уже установлено: {len(installed)} | Осталось поставить: {len(missing)}\n"
                 + "=" * 70 + "\n\n"
-                f"[-] ЕЩЁ НЕ УСТАНОВЛЕНО НА ЭТОМ ПК ({len(missing)}):\n"
+                f"[-] ЕЩЁ НЕ УСТАНОВЛЕНО НА ЭТОМ ПК ({len(missing)}):\n",
             )
             for idx, app in enumerate(missing, start=1):
                 ver = f" ({app['version']})" if app.get("version") else ""
@@ -1422,6 +2722,20 @@ class KovchegDesktopApp(tk.Tk if tk is not None else object):
             self.diff_log.configure(state="disabled")
         except Exception as exc:
             messagebox.showerror("Ошибка сверки", str(exc))
+
+    def _run_vault_search(self) -> None:
+        vdir = Path(self.vault_dir_var.get().strip()).expanduser()
+        if not vdir.is_dir():
+            messagebox.showwarning("Хранилище", "Укажите существующую папку хранилища с архивами Ковчега.")
+            return
+        hits = search_vault_archives(vdir, self.vault_query_var.get())
+        self.diff_log.configure(state="normal")
+        self.diff_log.delete("1.0", "end")
+        if not hits:
+            self.diff_log.insert("end", f"По запросу «{self.vault_query_var.get()}» в {vdir} ничего не найдено.\n")
+        else:
+            self.diff_log.insert("end", "\n".join(hits))
+        self.diff_log.configure(state="disabled")
 
 
 def main(classic: bool = False) -> None:
@@ -1435,4 +2749,3 @@ def main(classic: bool = False) -> None:
 
 if __name__ == "__main__":
     main(classic="--classic" in sys.argv[1:])
-

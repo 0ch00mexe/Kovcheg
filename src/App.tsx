@@ -26,7 +26,8 @@ import {
 } from './utils/scriptGenerator';
 import { buildZipBlob } from './utils/zipBuilder';
 
-const STORAGE_KEY = 'kovcheg_migration_state_v1';
+const STORAGE_KEY = 'kovcheg_migration_state_v2';
+const THEME_STORAGE_KEY = 'kovcheg_theme_v2';
 
 function detectInitialOS(): TargetOS {
   if (typeof navigator === 'undefined') return 'linux';
@@ -55,11 +56,19 @@ const DEFAULT_SETTINGS: BundleSettings = {
   includeSystemPackages: true,
   includeChecksumManifest: true,
   closeBrowsersPrompt: true,
+  exportReadableBrowsers: true,
+  exportHiddenSystemSecrets: true,
+  buildTimeCapsuleHtml: true,
+  autoScanProjects: true,
 };
 
 function loadInitialState(): PersistedState {
   const detectedOS = detectInitialOS();
-  const defaultIds = MIGRATION_ITEMS.filter((i) => i.defaultSelected).map((i) => i.id);
+  const winToLinuxPreset = MIGRATION_PRESETS[0];
+  const defaultIds =
+    detectedOS === 'windows'
+      ? winToLinuxPreset.itemIds
+      : MIGRATION_ITEMS.filter((i) => i.defaultSelected).map((i) => i.id);
 
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -67,9 +76,14 @@ function loadInitialState(): PersistedState {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       return {
         sourceOS: parsed.sourceOS || detectedOS,
-        targetOS: parsed.targetOS || detectedOS,
+        targetOS: parsed.targetOS || (detectedOS === 'windows' ? 'linux' : detectedOS),
         selectedIds: Array.isArray(parsed.selectedIds) ? parsed.selectedIds : defaultIds,
-        activePresetId: parsed.activePresetId !== undefined ? parsed.activePresetId : 'balanced',
+        activePresetId:
+          parsed.activePresetId !== undefined
+            ? parsed.activePresetId
+            : detectedOS === 'windows'
+              ? 'win_to_linux'
+              : 'balanced',
         customPaths: Array.isArray(parsed.customPaths) ? parsed.customPaths : [],
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
       };
@@ -80,17 +94,28 @@ function loadInitialState(): PersistedState {
 
   return {
     sourceOS: detectedOS,
-    targetOS: detectedOS,
+    targetOS: detectedOS === 'windows' ? 'linux' : detectedOS,
     selectedIds: defaultIds,
-    activePresetId: 'balanced',
+    activePresetId: detectedOS === 'windows' ? 'win_to_linux' : 'balanced',
     customPaths: [],
     settings: DEFAULT_SETTINGS,
   };
 }
 
+function loadInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'light';
+}
+
 export default function App() {
   const [initial] = useState<PersistedState>(loadInitialState);
 
+  const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
   const [activeView, setActiveView] = useState<WorkspaceView>('catalog');
   const [sourceOS, setSourceOS] = useState<TargetOS>(initial.sourceOS);
   const [targetOS, setTargetOS] = useState<TargetOS>(initial.targetOS);
@@ -99,6 +124,15 @@ export default function App() {
   const [customPaths, setCustomPaths] = useState<CustomPathItem[]>(initial.customPaths);
   const [settings, setSettings] = useState<BundleSettings>(initial.settings);
   const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     try {
@@ -144,6 +178,8 @@ export default function App() {
     if (!found) return;
     setActivePresetId(found.id);
     setSelectedIds(found.itemIds);
+    if (found.recommendedSourceOS) setSourceOS(found.recommendedSourceOS);
+    if (found.recommendedTargetOS) setTargetOS(found.recommendedTargetOS);
   };
 
   const handleChangeSettings = (patch: Partial<BundleSettings>) => {
@@ -223,18 +259,21 @@ export default function App() {
     const url = URL.createObjectURL(zipBlob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${settings.bundleName}_Offline_Kit.zip`;
+    a.download = `${settings.bundleName}_Kovcheg_v2_Offline_Kit.zip`;
     a.click();
     URL.revokeObjectURL(url);
 
     setDownloadFeedback(
-      `Скачан полностью оффлайн-набор ${settings.bundleName}_Offline_Kit.zip. Распакуйте его и запустите на компьютере без интернета.`
+      `Скачан оффлайн-набор ${settings.bundleName}_Kovcheg_v2_Offline_Kit.zip. Распакуйте и запустите без интернета.`
     );
     setTimeout(() => setDownloadFeedback(null), 5000);
   };
 
   return (
-    <div id="top" className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div
+      id="top"
+      className="min-h-screen flex flex-col bg-[#f4f6f9] dark:bg-[#090d16] text-slate-900 dark:text-slate-100"
+    >
       <TopBar
         activeView={activeView}
         onChangeView={setActiveView}
@@ -244,7 +283,7 @@ export default function App() {
       {downloadFeedback && (
         <div
           role="status"
-          className="bg-blue-600 text-white text-xs font-medium px-6 py-2.5 text-center"
+          className="bg-blue-600 dark:bg-blue-500 text-white dark:text-slate-950 text-xs font-medium px-6 py-2.5 text-center"
         >
           {downloadFeedback}
         </div>
@@ -262,6 +301,8 @@ export default function App() {
             settings={settings}
             onChangeSettings={handleChangeSettings}
             onAddCustomPath={handleAddCustomPath}
+            theme={theme}
+            onChangeTheme={setTheme}
           />
 
           <div className="flex-1 min-w-0 w-full">
